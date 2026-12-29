@@ -96,6 +96,19 @@ try {
   assert.deepEqual(errors, [])
 } catch (err) { failed = err; await shot('failure').catch(() => {}); console.error('✖', err.message, errors) }
 await step('clean quit', async () => { await app.close() })
+if (!failed) {
+  try {
+    await step('opens again for a returning user, five times', async () => {
+      for (let i = 0; i < 5; i++) {
+        const next = await _electron.launch(bin ? { executablePath: bin, env } : { executablePath: require('electron'), args: ['.'], env })
+        const w = await next.firstWindow({ timeout: 10000 })
+        await w.locator('.keypad .cap').first().waitFor({ timeout: 10000 })
+        assert.equal(await next.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter(x => x.isVisible()).length), 1)
+        await next.close()
+      }
+    })
+  } catch (err) { failed = err; console.error('✖ reopen:', err.message.split('\n')[0]) }
+}
 await Promise.all([ana.stop(), kit.stop()]); await testnet.destroy(); await fs.rm(base, { recursive: true, force: true })
 console.log(failed ? 'UI TEST FAILED' : 'UI TEST PASSED')
 process.exit(failed ? 1 : 0)

@@ -161,4 +161,5 @@ function App () {
 
 // Hooks for the automated UI test.
 window.__gw = { state: S, player, measure, soundNames }
-init().then(() => { player.restore(); render(<App />, document.getElementById('root')) })
+const Failed = ({ why }) => <div class="failed"><h1>The deck didn’t start</h1><p>{why}</p><Button kind="hot" onClick={() => location.reload()}>Try again</Button></div>
+init().then(() => { player.restore(); render(<App />, document.getElementById('root')) }, err => render(<Failed why={err.message} />, document.getElementById('root')))

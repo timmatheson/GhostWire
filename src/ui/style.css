@@ -331,3 +331,4 @@ fieldset p { color: var(--dim); max-width: 64ch; }
 .intro { position: fixed; inset: 0; z-index: 60; background: #04050a; display: grid; place-items: center; } .intro canvas { width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
 @media (max-width: 1120px) { .here { display: none; } }
 @media (prefers-reduced-motion: reduce) { .led.busy i, .plate:hover .mark, .crt .content { animation: none; } }
+.failed { height: 100%; display: grid; place-content: center; justify-items: center; gap: 14px; text-align: center; background: var(--screen); -webkit-app-region: drag; } .failed h1 { font: 33px var(--pixel); color: var(--p); } .failed .btn { -webkit-app-region: no-drag; }

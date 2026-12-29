@@ -124,15 +124,18 @@ function createWindow () {
     icon: isMac ? undefined : path.join(ROOT, 'assets', 'icon.png'),
     webPreferences: { preload: path.join(HERE, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: true, autoplayPolicy: 'no-user-gesture-required' }
   })
-  win.once('ready-to-show', () => { if (process.env.GHOSTWIRE_BACKGROUND) win.showInactive(); else win.show() })
+  // 'ready-to-show' avoids a white flash, but never let a stalled page leave people with no window.
+  const reveal = () => { clearTimeout(fallback); if (!win || win.isVisible()) return; if (process.env.GHOSTWIRE_BACKGROUND) win.showInactive(); else win.show() }
+  const fallback = setTimeout(reveal, 3000)
+  win.once('ready-to-show', reveal)
   win.on('close', e => {
     fs.writeFileSync(boundsFile(), JSON.stringify(win.getNormalBounds()))
     if (!quitting && config.closeToTray) { e.preventDefault(); win.hide() }
   })
-  win.on('closed', () => { win = null })
+  win.on('closed', () => { clearTimeout(fallback); win = null })
   for (const ev of ['maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen']) win.on(ev, () => win.webContents.send('push', 'window', { max: win.isMaximized() || win.isFullScreen() }))
   win.webContents.setWindowOpenHandler(({ url }) => { openWeb(url); return { action: 'deny' } })
-  win.webContents.on('will-navigate', e => e.preventDefault())
+  win.webContents.on('will-navigate', e => { if (e.url !== 'gw://app/') e.preventDefault() })
   win.loadURL('gw://app/')
 }
 
@@ -233,7 +236,8 @@ app.whenReady().then(async () => {
     ])
     : null)
   startEngine()
-  onConfig((await call('boot', [])).config)
+  // Tray and link settings are nice to have; the window must open even if the engine can't answer.
+  await Promise.race([call('boot', []).then(b => onConfig(b.config)), new Promise(resolve => setTimeout(resolve, 5000))]).catch(err => console.error('[main]', err.message))
   started = true
   createWindow()
   process.argv.slice(1).forEach(openExternal)

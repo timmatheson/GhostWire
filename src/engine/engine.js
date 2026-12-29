@@ -44,7 +44,8 @@ export class Engine extends EventEmitter {
   async start () {
     if (this.running || !this.config.onboarded) return
     this.running = true
-    await fsp.mkdir(this.config.downloadDir, { recursive: true })
+    // The folder may be on a drive that isn't plugged in; everything else should still work.
+    await fsp.mkdir(this.config.downloadDir, { recursive: true }).catch(err => this.emit('push', 'notice', { level: 'warn', text: `Can't use your download folder: ${err.message}` }))
     const onBytes = (dir, n) => { this.session[dir] += n; this.config.stats[dir] += n; this.store.save(5000) }
     this.netConfig = { blocked: this.config.blocked, friends: this.config.friends, uploadLimit: this.config.limits.up }
     this.net = new Network({ library: this.library, keyPair: this.keyPair, config: this.netConfig, bootstrap: this.bootstrap, onBytes, profile: () => ({ handle: this.config.handle, status: this.config.status }) })
@@ -120,7 +121,7 @@ export class Engine extends EventEmitter {
 
   /** Methods the UI may call. */
   api = {
-    boot: () => ({ id: this.id, config: this.publicConfig(), library: this.libraryInfo(), scan: this.library.scan, chat: this.logs.data, tick: this.running ? this.tick() : null }),
+    boot: () => ({ id: this.id, config: this.publicConfig(), library: this.libraryInfo(), scan: this.library.scan, chat: this.logs.data, tick: this.torrents ? this.tick() : null }),
 
     onboard: async ({ handle, folders = [], shareDownloads }) => {
       this.config.handle = cleanText(handle, 24).trim() || 'ghost' + crypto.randomInt(1000, 9999)

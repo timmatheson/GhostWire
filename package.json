@@ -1,0 +1,148 @@
+{
+  "name": "ghostwire",
+  "productName": "Ghostwire",
+  "version": "1.0.0",
+  "description": "Serverless peer-to-peer file sharing and torrents in a cyberdeck.",
+  "type": "module",
+  "main": "src/main/main.js",
+  "license": "MIT",
+  "private": true,
+  "dependencies": {
+    "b4a": "^1.9.1",
+    "compact-encoding": "^3.8.0",
+    "hypercore-crypto": "^3.7.0",
+    "hyperdht": "^6.37.0",
+    "hyperswarm": "^4.17.2",
+    "music-metadata": "^13.11.0",
+    "protomux": "^3.13.1",
+    "sodium-universal": "^5.0.1",
+    "webtorrent": "^3.0.21"
+  },
+  "devDependencies": {
+    "@fontsource/chakra-petch": "^6.0.1",
+    "@fontsource/departure-mono": "^6.0.1",
+    "@fontsource/martian-mono": "^6.0.2",
+    "@preact/signals": "^2.12.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.1",
+    "preact": "^11.3.0",
+    "three": "^0.188.0"
+  },
+  "overrides": {
+    "webrtc-polyfill": "file:./vendor/webrtc-stub"
+  },
+  "scripts": {
+    "start": "npm run ui && electron .",
+    "ui": "node scripts/build-ui.mjs",
+    "test": "node test/run.mjs",
+    "test:ui": "npm run ui && node test/ui.mjs",
+    "dist": "npm run ui && electron-builder --publish never"
+  },
+  "author": "Tim Matheson",
+  "build": {
+    "appId": "app.ghostwire.desktop",
+    "productName": "Ghostwire",
+    "copyright": "MIT licensed",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/main/**",
+      "src/engine/**",
+      "dist-ui/**",
+      "assets/*.png",
+      "package.json",
+      "!**/prebuilds/{android,ios}*/**",
+      "!**/prebuilds/*-ia32/**",
+      "!**/*.{md,map,ts}",
+      "!**/{test,tests,example,examples,docs}/**"
+    ],
+    "asarUnpack": [
+      "**/*.node"
+    ],
+    "npmRebuild": false,
+    "artifactName": "Ghostwire-${version}-${os}-${arch}.${ext}",
+    "protocols": [
+      {
+        "name": "Ghostwire link",
+        "schemes": [
+          "ghostwire"
+        ]
+      },
+      {
+        "name": "Magnet link",
+        "schemes": [
+          "magnet"
+        ],
+        "role": "Viewer"
+      }
+    ],
+    "fileAssociations": [
+      {
+        "ext": "torrent",
+        "name": "Torrent",
+        "role": "Viewer",
+        "mimeType": "application/x-bittorrent"
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.music",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "identity": "-",
+      "hardenedRuntime": false
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "category": "Network",
+      "icon": "build/icon.png",
+      "maintainer": "Tim Matheson <27203+timmatheson@users.noreply.github.com>",
+      "synopsis": "Peer-to-peer file sharing and torrents"
+    }
+  },
+  "homepage": "https://github.com/timmatheson/GhostWire#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/timmatheson/GhostWire.git"
+  },
+  "bugs": "https://github.com/timmatheson/GhostWire/issues"
+}

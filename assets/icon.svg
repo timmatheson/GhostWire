@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="case" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a3f47"/><stop offset=".5" stop-color="#23262b"/><stop offset="1" stop-color="#141619"/></linearGradient>
+    <radialGradient id="crt" cx=".5" cy=".42" r=".75"><stop offset="0" stop-color="#143140"/><stop offset=".6" stop-color="#0a1820"/><stop offset="1" stop-color="#04090d"/></radialGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".2"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="20"/></filter>
+    <pattern id="scan" width="8" height="14" patternUnits="userSpaceOnUse"><rect width="8" height="5" fill="#000" opacity=".28"/></pattern>
+    <g id="ghost" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M690 566V452a190 190 0 0 0-380 0v262q32-54 64 0t64 0 64 0 64 0 64 0q24-44 24-90 0-58 60-58h54"/>
+    </g>
+  </defs>
+  <rect x="92" y="92" width="840" height="840" rx="190" fill="url(#case)"/>
+  <rect x="97" y="97" width="830" height="830" rx="185" fill="none" stroke="#fff" stroke-opacity=".16" stroke-width="6"/>
+  <rect x="164" y="164" width="696" height="696" rx="130" fill="#08090b"/>
+  <rect x="180" y="180" width="664" height="664" rx="116" fill="url(#crt)"/>
+  <g transform="translate(-22 8)">
+    <use href="#ghost" stroke="#59d0ff" stroke-width="58" opacity=".65" filter="url(#glow)"/>
+    <use href="#ghost" stroke="#c9f2ff" stroke-width="38"/>
+    <g fill="#c9f2ff"><rect x="744" y="532" width="62" height="68" rx="12"/><rect x="806" y="544" width="34" height="12" rx="4"/><rect x="806" y="576" width="34" height="12" rx="4"/></g>
+    <g fill="#ff3d5a"><rect x="408" y="430" width="50" height="78" rx="12"/><rect x="530" y="430" width="50" height="78" rx="12"/></g>
+  </g>
+  <rect x="180" y="180" width="664" height="664" rx="116" fill="url(#scan)"/>
+  <path d="M296 180h432a116 116 0 0 1 116 116v60Q520 330 180 560V296a116 116 0 0 1 116-116z" fill="url(#glass)"/>
+</svg>

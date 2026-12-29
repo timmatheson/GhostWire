@@ -1,0 +1,179 @@
+import { signal, computed, batch } from '@preact/signals'
+import { sfx, setSound } from './audio.js'
+import { playable } from './format.js'
+
+export const ready = signal(false)
+export const me = signal('')
+export const info = signal({ platform: 'darwin', version: '' })
+export const maximized = signal(false)
+export const config = signal({ skin: 'blackice', crt: true, motion: true, friends: [], blocked: [], rooms: [], folders: [], limits: {} })
+export const library = signal({ totals: { files: 0, bytes: 0 }, items: [] })
+export const scan = signal({ active: false })
+export const online = signal(false)
+export const peers = signal([])
+export const transfers = signal([])
+export const torrents = signal([])
+export const rates = signal({ down: 0, up: 0, swarm: 0, session: { up: 0, down: 0 }, stats: { up: 0, down: 0 } })
+export const chat = signal({ rooms: {}, dms: {} })
+export const unread = signal({})
+export const view = signal('search')
+export const channel = signal('#lobby')
+export const browsing = signal(null) // { id, handle, items, loading, error }
+export const toasts = signal([])
+export const menu = signal(null) // { x, y, items }
+export const modal = signal(null) // 'torrent' | 'room' | 'friend' | 'intro'
+export const search = signal({ text: '', kind: 'any', tab: 'people', picked: false, id: null, asked: 0, hits: [], at: 0, archive: { loading: false, items: [], total: 0, error: null } })
+export const lastUpload = signal(null)
+export const myRoots = computed(() => new Set(library.value.items.map(i => i.root)))
+export const busy = computed(() => transfers.value.filter(t => ['active', 'queued', 'waiting'].includes(t.state)).length + torrents.value.filter(t => ['active', 'metadata', 'checking', 'starting'].includes(t.state)).length)
+
+let toastId = 0
+export function toast (text, level = 'info') {
+  const id = ++toastId
+  toasts.value = [...toasts.value.slice(-3), { id, text, level }]
+  if (level === 'error') sfx('error')
+  setTimeout(() => { toasts.value = toasts.value.filter(t => t.id !== id) }, level === 'error' ? 7000 : 4200)
+}
+
+// A finished album is one message, not twelve.
+let streak = 0; let streakAt = 0
+function finished (name) {
+  streak = Date.now() - streakAt < 4000 ? streak + 1 : 1
+  streakAt = Date.now()
+  toasts.value = toasts.value.filter(t => t.level !== 'done')
+  toast(streak > 1 ? `Finished ${streak} downloads` : `Finished ${name}`, 'done')
+}
+
+/** Call the engine; failures become a toast and return undefined. */
+export async function call (method, ...args) {
+  try { return await window.gw.call(method, ...args) } catch (err) { toast(err.message, 'error') }
+}
+export async function attempt (fn) { try { return await fn() } catch (err) { toast(err.message, 'error') } }
+
+export function go (v) { if (view.value !== v) { sfx('key'); view.value = v } }
+
+export function setting (patch) { config.value = { ...config.value, ...patch }; applySound(); call('set', patch) }
+const applySound = () => setSound(config.value.sound, config.value.volume)
+
+// ---- searching ------------------------------------------------------------------
+
+export async function runSearch (text = search.value.text) {
+  text = text.trim()
+  if (!text) return
+  sfx('search')
+  browsing.value = null
+  view.value = 'search'
+  const tab = peers.value.length ? 'people' : 'archive'
+  search.value = { ...search.value, text, id: null, picked: false, tab, asked: 0, hits: [], at: Date.now(), archive: { loading: true, items: [], total: 0, error: null } }
+  const at = search.value.at
+  window.gw.call('archive', { text }).then(
+    r => { if (search.value.at === at) search.value = { ...search.value, archive: { loading: false, error: null, ...r } } },
+    err => { if (search.value.at === at) search.value = { ...search.value, archive: { loading: false, items: [], total: 0, error: err.message } } }
+  )
+  const r = await call('search', { text, kind: search.value.kind })
+  if (r && search.value.at === at) search.value = { ...search.value, id: r.id, asked: r.asked }
+}
+
+function addHits ({ id, hits }) {
+  const s = search.value
+  // Results can beat the search call's own reply, so accept them while its id is unknown.
+  if (s.id ? id !== s.id : !s.at) return
+  const by = new Map(s.hits.map(h => [h.root, h]))
+  for (const h of hits) {
+    const old = by.get(h.root)
+    if (!old) by.set(h.root, { ...h, owners: [h.owner] })
+    else if (!old.owners.includes(h.owner)) by.set(h.root, { ...old, owners: [...old.owners, h.owner] })
+  }
+  search.value = { ...s, hits: [...by.values()] }
+  sfx('hit')
+}
+
+export async function download (files) {
+  files = [].concat(files)
+  if (!files.length) return
+  const r = await window.gw.call('download', files.map(f => ({ root: f.root, name: f.name, size: f.size, owners: f.owners || [f.owner], dir: f.into || '' }))).then(() => true, err => toast(err.message, 'error'))
+  if (r) { sfx('grab'); toast(files.length === 1 ? `Downloading ${files[0].name}` : `Downloading ${files.length} files`) }
+}
+export async function addTorrent (source, name) {
+  if (await call('addTorrent', source)) { sfx('grab'); toast(name ? `Downloading ${name}` : 'Torrent added'); return true }
+}
+export async function openLink (link) {
+  if (/^ghostwire:/i.test(link)) { if (await call('openLink', link)) { sfx('grab'); view.value = 'transfers'; return true } } else if (await addTorrent(link)) { view.value = 'transfers'; return true }
+}
+
+export async function browse (id, handle) {
+  sfx('key')
+  view.value = 'people'
+  browsing.value = { id, handle, items: [], loading: true }
+  try {
+    const r = await window.gw.call('browse', id)
+    if (browsing.value?.id === id) browsing.value = { ...r, loading: false }
+  } catch (err) { if (browsing.value?.id === id) browsing.value = { id, handle, items: [], loading: false, error: err.message } }
+}
+
+export function openChannel (key) {
+  channel.value = key
+  view.value = 'chat'
+  const { [key]: _, ...rest } = unread.value
+  unread.value = rest
+}
+
+// ---- engine -> UI ------------------------------------------------------------------
+
+function onTick (t) {
+  if (!t) return
+  batch(() => {
+    online.value = t.online
+    peers.value = t.peers; transfers.value = t.transfers; torrents.value = t.torrents
+    rates.value = { down: t.down, up: t.up, swarm: t.swarm, session: t.session, stats: t.stats }
+  })
+}
+function addChat (kind, key, m) {
+  const box = chat.value[kind]
+  chat.value = { ...chat.value, [kind]: { ...box, [key]: [...(box[key] || []).slice(-299), m] } }
+  if (m.from === me.value) return
+  if (view.value !== 'chat' || channel.value !== key || !document.hasFocus()) {
+    unread.value = { ...unread.value, [key]: (unread.value[key] || 0) + 1 }
+    if (kind === 'dms' || m.text.toLowerCase().includes(config.value.handle.toLowerCase())) sfx('message')
+  }
+}
+const PUSH = {
+  tick: onTick,
+  config: c => { config.value = c; applySound() },
+  library: l => { library.value = l },
+  scan: s => { scan.value = s },
+  peers: p => { if (p.length > peers.value.length) sfx('peer'); peers.value = p },
+  transfers: t => { transfers.value = t },
+  torrents: t => { torrents.value = t },
+  results: addHits,
+  room: m => addChat('rooms', m.room, m),
+  dm: m => addChat('dms', m.with, m),
+  upload: u => { lastUpload.value = { ...u, at: Date.now() } },
+  done: d => { sfx('done'); finished(d.name) },
+  notice: n => toast(n.text, n.level),
+  window: w => { maximized.value = w.max },
+  links: () => takeLinks(),
+  restarted: () => { toast('The network engine restarted', 'warn'); load() }
+}
+async function takeLinks () {
+  for (const l of await window.gw.links()) { if (l.torrent) { if (await addTorrent(l.torrent, l.name)) view.value = 'transfers' } else await openLink(l.link) }
+}
+async function load () {
+  const b = await window.gw.call('boot')
+  batch(() => {
+    me.value = b.id; config.value = b.config; library.value = b.library; scan.value = b.scan; chat.value = b.chat
+    onTick(b.tick)
+  })
+  applySound()
+}
+export async function init () {
+  window.gw.onPush((name, data) => PUSH[name]?.(data))
+  const i = await window.gw.info()
+  info.value = i; maximized.value = i.max
+  await load()
+  ready.value = true
+}
+export const onReady = () => { if (config.value.onboarded) takeLinks() }
+
+// ---- library helpers ------------------------------------------------------------------
+export const tracks = computed(() => library.value.items.filter(f => f.kind === 'audio' && playable(f)))

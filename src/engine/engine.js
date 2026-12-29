@@ -1,0 +1,290 @@
+import fs from 'node:fs'
+import fsp from 'node:fs/promises'
+import path from 'node:path'
+import crypto from 'node:crypto'
+import { EventEmitter } from 'node:events'
+import hcrypto from 'hypercore-crypto'
+import { parseFile } from 'music-metadata'
+import { JsonStore, isHex, cleanText, shareProblem, safeName } from './util.js'
+import { Library } from './library.js'
+import { Network } from './p2p.js'
+import { Transfers } from './transfers.js'
+import { Torrents } from './torrents.js'
+import { searchArchive } from './archive.js'
+
+const LOBBY = '#lobby'
+const SETTINGS = ['skin', 'sound', 'volume', 'crt', 'motion', 'player', 'closeToTray', 'magnets', 'notify']
+
+/** Everything behind the UI. Runs in its own process and never touches the DOM or Electron. */
+export class Engine extends EventEmitter {
+  constructor ({ dir, defaultDownloads, bootstrap, torrentOpts }) {
+    super()
+    fs.mkdirSync(dir, { recursive: true })
+    this.dir = dir
+    this.bootstrap = bootstrap
+    this.torrentOpts = torrentOpts
+    this.store = new JsonStore(path.join(dir, 'config.json'), {
+      handle: '', status: '', onboarded: false, downloadDir: defaultDownloads, shareDownloads: true,
+      folders: [], friends: [], blocked: [], rooms: [], limits: { down: 0, up: 0 },
+      skin: 'blackice', sound: true, volume: 0.5, crt: true, motion: true, player: {}, closeToTray: false, magnets: false, notify: true,
+      stats: { up: 0, down: 0 }
+    })
+    this.config = this.store.data
+    this.keyPair = loadIdentity(path.join(dir, 'identity.key'))
+    this.id = this.keyPair.publicKey.toString('hex')
+    this.session = { up: 0, down: 0 }
+    this.logs = new JsonStore(path.join(dir, 'chat.json'), { rooms: {}, dms: {} })
+    this.library = new Library({ dir, getFolders: () => [{ path: this.config.downloadDir, shared: this.config.shareDownloads }, ...this.config.folders] })
+    this.library.on('change', () => { this.emit('push', 'library', this.libraryInfo()); this.net?.announce() })
+    this.library.on('scan', s => this.emit('push', 'scan', { ...s }))
+    this.running = false
+  }
+
+  /** Networking only starts after onboarding, so nothing goes online before the user agrees. */
+  async start () {
+    if (this.running || !this.config.onboarded) return
+    this.running = true
+    await fsp.mkdir(this.config.downloadDir, { recursive: true })
+    const onBytes = (dir, n) => { this.session[dir] += n; this.config.stats[dir] += n; this.store.save(5000) }
+    this.netConfig = { blocked: this.config.blocked, friends: this.config.friends, uploadLimit: this.config.limits.up }
+    this.net = new Network({ library: this.library, keyPair: this.keyPair, config: this.netConfig, bootstrap: this.bootstrap, onBytes, profile: () => ({ handle: this.config.handle, status: this.config.status }) })
+    this.transfers = new Transfers({ dir: this.dir, network: this.net, downloadDir: () => this.config.downloadDir, downloadLimit: this.config.limits.down })
+    this.torrents = new Torrents({ dir: this.dir, downloadDir: () => this.config.downloadDir, limits: this.config.limits, onBytes, clientOpts: this.torrentOpts })
+
+    this.net.on('results', r => this.emit('push', 'results', r))
+    this.net.on('peers', () => this._soon('peers', () => this.net.list()))
+    this.net.on('room', m => this._log('rooms', m.room, m))
+    this.net.on('dm', m => this._log('dms', m.with, m))
+    this.net.on('upload', u => this.emit('push', 'upload', u))
+    this.transfers.on('change', () => this._soon('transfers', () => this.transfers.list()))
+    this.transfers.on('done', t => { this.library.rescan(); this.emit('push', 'done', { name: t.name, source: 'peer' }) })
+    this.transfers.on('bad-source', b => this.emit('push', 'notice', { level: 'warn', text: `Dropped a source sending bad data for ${b.name}` }))
+    this.torrents.on('change', () => this._soon('torrents', () => this.torrents.list()))
+    this.torrents.on('done', t => { this.library.rescan(); this.emit('push', 'done', { name: t.name, source: 'torrent' }) })
+    this.torrents.on('fault', text => this.emit('push', 'notice', { level: 'warn', text }))
+
+    await this.net.start()
+    for (const r of this.config.rooms) this.net.joinRoom(r.name, r.secret)
+    await this.torrents.start()
+    this.library.rescan()
+    this.rescanTimer = setInterval(() => this.library.rescan(), 10 * 60000)
+    this.ticker = setInterval(() => {
+      this.emit('push', 'tick', this.tick())
+    }, 1000)
+  }
+
+  tick () {
+    const torrents = this.torrents.list()
+    const peers = this.net.list()
+    const transfers = this.transfers.list()
+    const sum = (a, k) => a.reduce((n, x) => n + (x[k] || 0), 0)
+    return {
+      online: this.net.online, peers, transfers, torrents,
+      down: sum(peers, 'down') + sum(torrents, 'down'), up: sum(peers, 'up') + sum(torrents, 'up'),
+      swarm: sum(torrents, 'peers'), session: this.session, stats: this.config.stats
+    }
+  }
+
+  /** Coalesce bursts of changes into one update. */
+  _soon (name, get) {
+    this._pending ??= new Map()
+    if (this._pending.has(name)) return
+    this._pending.set(name, setTimeout(() => { this._pending.delete(name); if (this.running) this.emit('push', name, get()) }, 120))
+  }
+
+  _log (kind, key, m) {
+    const box = this.logs.data[kind]
+    const list = Object.hasOwn(box, key) ? box[key] : (box[key] = [])
+    list.push(m)
+    if (list.length > 300) list.splice(0, list.length - 300)
+    this.logs.save(1500)
+    this.emit('push', kind === 'rooms' ? 'room' : 'dm', m)
+  }
+
+  libraryInfo () {
+    return {
+      totals: this.library.totals(),
+      items: [...this.library.entries.values()].map(e => ({ root: e.root, name: e.name, dir: e.dir, size: e.size, kind: e.kind, ext: e.ext, meta: e.meta, shared: e.shared, added: e.added }))
+    }
+  }
+
+  publicConfig () {
+    const { stats, ...rest } = this.config
+    return structuredClone(rest)
+  }
+
+  _saveConfig () {
+    this.store.save()
+    this.emit('push', 'config', this.publicConfig())
+  }
+
+  /** Methods the UI may call. */
+  api = {
+    boot: () => ({ id: this.id, config: this.publicConfig(), library: this.libraryInfo(), scan: this.library.scan, chat: this.logs.data, tick: this.running ? this.tick() : null }),
+
+    onboard: async ({ handle, folders = [], shareDownloads }) => {
+      this.config.handle = cleanText(handle, 24).trim() || 'ghost' + crypto.randomInt(1000, 9999)
+      this.config.shareDownloads = !!shareDownloads
+      for (const f of folders) this._addFolder(f, true)
+      this.config.onboarded = true
+      await this.store.flush()
+      this._saveConfig()
+      await this.start()
+    },
+    setProfile: ({ handle, status }) => {
+      if (handle !== undefined) this.config.handle = cleanText(handle, 24).trim() || this.config.handle
+      if (status !== undefined) this.config.status = cleanText(status, 120)
+      this._saveConfig()
+      this.net?.announce()
+    },
+    set: patch => {
+      for (const k of SETTINGS) if (Object.hasOwn(patch, k)) this.config[k] = patch[k]
+      this._saveConfig()
+    },
+    setLimits: ({ down, up }) => {
+      const n = v => Math.max(0, Math.floor(Number(v) || 0))
+      this.config.limits = { down: n(down), up: n(up) }
+      if (this.net) { this.net.uploadLimiter.rate = this.config.limits.up; this.transfers.limiter.rate = this.config.limits.down; this.torrents.setLimits(this.config.limits) }
+      this._saveConfig()
+    },
+    setDownloadDir: async dir => {
+      if (this.config.shareDownloads) { const bad = shareProblem(dir); if (bad) throw new Error(bad) }
+      await fsp.mkdir(dir, { recursive: true })
+      this.config.downloadDir = dir
+      this._saveConfig()
+      this.library.rescan()
+    },
+    setShareDownloads: on => {
+      if (on) { const bad = shareProblem(this.config.downloadDir); if (bad) throw new Error(bad) }
+      this.config.shareDownloads = !!on
+      this._saveConfig()
+      this.library.rescan()
+    },
+    addFolder: ({ path: p, shared = true }) => { this._addFolder(p, shared); this._saveConfig(); this.library.rescan() },
+    checkFolder: p => shareProblem(p),
+    removeFolder: p => { this.config.folders = this.config.folders.filter(f => f.path !== p); this._saveConfig(); this.library.rescan() },
+    rescan: () => { this.library.rescan() },
+
+    search: ({ text, kind }) => this._net().search(text, kind),
+    archive: ({ text, collection, page }) => searchArchive(text, { collection, page }),
+    browse: id => this._net().browse(id),
+
+    download: files => { this._net(); for (const f of [].concat(files).slice(0, 5000)) this.transfers.add(f) },
+    openLink: link => {
+      const f = parseLink(link)
+      if (!f) throw new Error('That is not a valid ghostwire link')
+      this._net()
+      return this.transfers.add(f)
+    },
+    transfer: ({ id, act }) => { this._net(); if (['pause', 'resume', 'remove'].includes(act)) return this.transfers[act](id) },
+    clearDone: () => this._net() && this.transfers.clearDone(),
+
+    addTorrent: source => { this._net(); return this.torrents.add(source) },
+    createTorrent: source => { this._net(); return this.torrents.create(source) },
+    torrent: ({ hash, act }) => { this._net(); if (['pause', 'resume', 'remove'].includes(act)) return this.torrents[act](hash) },
+    torrentDetail: hash => this._net() && this.torrents.detail(hash),
+    torrentFiles: ({ hash, skip }) => { this._net(); return this.torrents.selectFiles(hash, skip) },
+
+    say: ({ room, text }) => { const m = this._net().say(room, text); if (m) this._log('rooms', room, m) },
+    dm: ({ id, text }) => { const m = this._net().dm(id, text); if (m) this._log('dms', id, m) },
+    joinRoom: ({ name, secret = '' }) => {
+      name = '#' + safeName(cleanText(name, 32).toLowerCase().replace(/^#+/, '').replace(/\s+/g, '-'), 'room')
+      if (name === LOBBY || this.config.rooms.some(r => r.name === name)) return name
+      if (this.config.rooms.length >= 40) throw new Error('You are in too many rooms')
+      const r = { name, secret: String(secret).slice(0, 128) }
+      this.config.rooms.push(r)
+      this._net().joinRoom(r.name, r.secret)
+      this._saveConfig()
+      return name
+    },
+    leaveRoom: name => { this.config.rooms = this.config.rooms.filter(r => r.name !== name); this._net().leaveRoom(name); this._saveConfig() },
+
+    friend: ({ id, handle }) => {
+      if (!isHex(id) || id === this.id) throw new Error('That is not a valid Ghostwire ID')
+      if (!this.config.friends.some(f => f.key === id)) { this.config.friends.push({ key: id, handle: cleanText(handle, 24) || id.slice(0, 8) }); this.net?.addFriend(id) }
+      this._saveConfig()
+    },
+    unfriend: id => { drop(this.config.friends, id); this.net?.removeFriend(id); this._saveConfig() },
+    block: ({ id, handle }) => {
+      if (!isHex(id)) return
+      drop(this.config.friends, id)
+      if (!this.config.blocked.some(f => f.key === id)) this.config.blocked.push({ key: id, handle: cleanText(handle, 24) })
+      this.net?.removeFriend(id)
+      this.net?.block(id)
+      this._saveConfig()
+    },
+    unblock: id => { drop(this.config.blocked, id); this._saveConfig() }
+  }
+
+  /** Methods only the main process may call; these return real file paths. */
+  internal = {
+    media: ref => {
+      const [type, a, b] = ref.split('/')
+      if (type === 'f' && isHex(a)) return this.library.byRoot.get(a)?.path || null
+      if (type === 't' && isHex(a, 20)) return this.torrents?.filePath(a, Number(b)) || null
+      return null
+    },
+    art: async ref => {
+      const p = this.internal.media(ref)
+      if (!p) return null
+      const { common } = await parseFile(p, { duration: false })
+      const pic = common.picture?.[0]
+      if (pic && /^image\/(jpe?g|png|webp|gif)$/i.test(pic.format)) return { type: pic.format, data: pic.data }
+      for (const n of ['cover.jpg', 'folder.jpg', 'front.jpg', 'cover.png', 'folder.png']) {
+        try { return { type: n.endsWith('png') ? 'image/png' : 'image/jpeg', data: await fsp.readFile(path.join(path.dirname(p), n)) } } catch {}
+      }
+      return null
+    },
+    place: ({ kind, id }) => {
+      if (kind === 'file') return this.library.byRoot.get(id)?.path || null
+      if (kind === 'transfer') return this.transfers?.items.find(t => t.id === id)?.path || this.config.downloadDir
+      if (kind === 'torrent') { const r = this.torrents?.items.find(t => t.hash === id); return r ? path.join(r.path, safeJoin(r.name)) : null }
+      return this.config.downloadDir
+    }
+  }
+
+  _net () { if (!this.net) throw new Error('Finish setup first'); return this.net }
+
+  _addFolder (p, shared) {
+    const bad = shared && shareProblem(p)
+    if (bad) throw new Error(bad)
+    p = path.resolve(p)
+    const old = this.config.folders.find(f => f.path === p)
+    if (old) old.shared = !!shared
+    else this.config.folders.push({ path: p, shared: !!shared })
+  }
+
+  async stop () {
+    clearInterval(this.ticker)
+    clearInterval(this.rescanTimer)
+    this.running = false
+    await Promise.allSettled([this.transfers?.close(), this.torrents?.close(), this.library.close(), this.store.flush(), this.logs.flush()])
+    await Promise.race([this.net?.stop(), new Promise(resolve => setTimeout(resolve, 2000))])
+  }
+}
+
+// Remove in place: the network holds a reference to these lists.
+function drop (list, id) { const i = list.findIndex(f => f.key === id); if (i >= 0) list.splice(i, 1) }
+const safeJoin = name => name.split(/[\\/]/).filter(s => s && s !== '..' && s !== '.').join(path.sep)
+
+function loadIdentity (file) {
+  try {
+    const seed = Buffer.from(fs.readFileSync(file, 'utf8').trim(), 'hex')
+    if (seed.length === 32) return hcrypto.keyPair(seed)
+    fs.renameSync(file, file + '.corrupt')
+  } catch (err) { if (err.code !== 'ENOENT') throw err }
+  const seed = crypto.randomBytes(32)
+  fs.writeFileSync(file, seed.toString('hex'), { mode: 0o600 })
+  return hcrypto.keyPair(seed)
+}
+
+/** ghostwire://file/<root>?n=<name>&s=<size>&o=<owner> */
+export function parseLink (link) {
+  let u
+  try { u = new URL(String(link).trim()) } catch { return null }
+  if (u.protocol !== 'ghostwire:' || u.hostname !== 'file') return null
+  const root = u.pathname.replace(/^\/+|\/+$/g, '')
+  const size = Number(u.searchParams.get('s'))
+  if (!isHex(root) || !Number.isSafeInteger(size) || size <= 0) return null
+  return { root, size, name: cleanText(u.searchParams.get('n'), 255) || root.slice(0, 12), owners: u.searchParams.getAll('o').filter(o => isHex(o)) }
+}

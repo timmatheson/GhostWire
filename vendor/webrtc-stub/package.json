@@ -1,0 +1,1 @@
+{ "name": "webrtc-polyfill", "version": "1.1.99", "type": "module", "main": "index.js", "license": "MIT" }

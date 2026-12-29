@@ -16,7 +16,8 @@
     "music-metadata": "^13.11.0",
     "protomux": "^3.13.1",
     "sodium-universal": "^5.0.1",
-    "webtorrent": "^3.0.21"
+    "webtorrent": "^3.0.21",
+    "webrtc-polyfill": "file:vendor/webrtc-stub"
   },
   "devDependencies": {
     "@fontsource/chakra-petch": "^6.0.1",
@@ -31,7 +32,7 @@
     "three": "^0.188.0"
   },
   "overrides": {
-    "webrtc-polyfill": "file:./vendor/webrtc-stub"
+    "webrtc-polyfill": "$webrtc-polyfill"
   },
   "scripts": {
     "start": "npm run ui && electron .",

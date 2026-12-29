@@ -1,6 +1,7 @@
 <p align="center"><img src="assets/icon.png" width="128" alt="Ghostwire icon: a ghost drawn from a single cable"></p>
 <h1 align="center">Ghostwire</h1>
 <p align="center">Peer-to-peer file sharing and torrents, in a cyberdeck.<br>No central server. No accounts. For macOS, Windows and Linux.</p>
+<p align="center"><a href="https://timmatheson.github.io/GhostWire/"><b>Website</b></a> &nbsp;·&nbsp; <a href="https://github.com/timmatheson/GhostWire/releases/latest"><b>Download</b></a></p>
 
 ![Ghostwire's home screen: a wireframe ghost on a CRT, set in a smoked-plastic case](docs/screenshots/home.webp)
 
@@ -27,7 +28,15 @@ Click the logo for the cracktro.
 
 ![Cracktro with copper bars and a sine-wave scroller](docs/screenshots/cracktro.webp)
 
-## Run it
+## Install
+
+Get an installer from the [website](https://timmatheson.github.io/GhostWire/) or the [latest release](https://github.com/timmatheson/GhostWire/releases/latest). The builds aren't signed with a paid certificate, so your system warns you the first time:
+
+- **Mac:** try to open it once, then choose **Open Anyway** in System Settings > Privacy & Security.
+- **Windows:** choose **More info**, then **Run anyway**.
+- **Linux AppImage:** run `chmod +x Ghostwire-linux.AppImage` first.
+
+## Run from source
 
 You need [Node.js](https://nodejs.org) 22 or newer.
 
@@ -38,7 +47,7 @@ npm install
 npm start
 ```
 
-To build an installer for your system, run `npm run dist`. It lands in `release/`. Builds aren't signed with a paid certificate, so macOS and Windows warn the first time you open one.
+To build an installer for your system, run `npm run dist`. It lands in `release/`.
 
 **Status:** this is v1. It has been tested by hand on an Intel Mac. Reports from Windows, Linux and Apple Silicon are very welcome.
 

@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en" data-skin="blackice">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ghostwire: peer-to-peer file sharing in a cyberdeck</title>
+<meta name="description" content="Free, open source peer-to-peer file sharing and torrents for macOS, Windows and Linux. No central server, no accounts.">
+<meta property="og:title" content="Ghostwire">
+<meta property="og:description" content="Peer-to-peer file sharing and torrents, in a cyberdeck. Free and open source.">
+<meta property="og:image" content="https://timmatheson.github.io/GhostWire/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.png">
+<link rel="preload" href="fonts/departure.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face { font-family: Departure; src: url(fonts/departure.woff2); font-display: swap; }
+@font-face { font-family: Chakra; font-weight: 500; src: url(fonts/chakra-500.woff2); font-display: swap; }
+@font-face { font-family: Chakra; font-weight: 600; src: url(fonts/chakra-600.woff2); font-display: swap; }
+:root {
+  --substrate: #06130f; --trace: #2f7d68; --shell-a: #24282eb8; --shell-b: #101215ee; --edge: #ffffff24;
+  --cap-a: #3d424b; --cap-b: #282c32; --cap-side: #121417; --cap-ink: #eef4f7; --case-ink: #d3dbe0;
+  --screen: #071017; --screen-2: #0d1b25; --line: #1d3442; --p: #a5e8ff; --text: #d5eef8; --dim: #8fb0be; --hot: #ff4a62; --hot-ink: #23050a;
+}
+[data-skin=atomic] {
+  --substrate: #10281b; --trace: #c79a3b; --shell-a: #7a3fd69c; --shell-b: #3b1783d0; --edge: #e4cbff66;
+  --cap-a: #5a5766; --cap-b: #3d3a48; --cap-side: #1b1825; --cap-ink: #f4efff; --case-ink: #f6eeff;
+  --screen: #0c0a18; --screen-2: #17132a; --line: #332a55; --p: #c8f56a; --text: #eaf6d2; --dim: #b0aad0; --hot: #ff6bc1; --hot-ink: #2b0319;
+}
+[data-skin=beige] {
+  --substrate: #b9ab88; --trace: #a59772; --shell-a: #d9ceb0f7; --shell-b: #b3a582fb; --edge: #fffbe9b0;
+  --cap-a: #efe7d2; --cap-b: #d8cdb0; --cap-side: #8f8364; --cap-ink: #3a3323; --case-ink: #3f3723;
+  --screen: #140d03; --screen-2: #211605; --line: #49330f; --p: #ffbd4a; --text: #ffe0a6; --dim: #c9a162; --hot: #ff7a3c; --hot-ink: #2a0d00;
+}
+* { box-sizing: border-box; margin: 0; }
+html { scroll-behavior: smooth; background: var(--screen); }
+body { font: 500 17px/1.55 Chakra, system-ui, sans-serif; color: var(--text); background: var(--screen); overflow-x: hidden; }
+a { color: var(--p); text-underline-offset: 3px; }
+a:focus-visible, button:focus-visible { outline: 3px solid var(--p); outline-offset: 3px; }
+h1, h2 { font-family: Departure, ui-monospace, monospace; font-weight: 400; color: var(--p); line-height: 1.15; text-wrap: balance; }
+h2 { font-size: 33px; }
+.wrap { width: min(1120px, 100% - 40px); margin-inline: auto; }
+
+/* The device */
+.case { position: relative; isolation: isolate; background: var(--substrate); padding: 14px 0 34px; box-shadow: 0 20px 60px #000a; }
+.case::before, .case::after { content: ''; position: absolute; inset: 0; z-index: -1; }
+.case::before { background: var(--trace); -webkit-mask: url(pcb.svg) center / 1608px; mask: url(pcb.svg) center / 1608px; }
+.case::after { background: linear-gradient(103deg, #ffffff14 0 12%, #fff0 12.2% 31%, #ffffff0d 31.2% 36%, #fff0 36.2%), linear-gradient(var(--shell-a), var(--shell-b)); box-shadow: inset 0 -2px 0 #0008, inset 0 -24px 40px #0004; }
+.top { display: flex; align-items: center; gap: 22px; min-height: 48px; margin-bottom: 10px; color: var(--case-ink); }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 21px; color: var(--cap-ink); }
+.brand svg { display: block; } .brand .eyes { fill: var(--hot); }
+.vents { flex: 1; height: 18px; border-radius: 3px; background: repeating-linear-gradient(90deg, #000a 0 3px, var(--edge) 3px 4px, #0000 4px 10px); }
+.top a { color: var(--case-ink); font-weight: 600; text-decoration: none; } .top a:hover { text-decoration: underline; }
+.bezel { padding: 14px; border-radius: 24px; background: linear-gradient(#0a0b0c, #1a1c1f); box-shadow: 0 0 0 1px #000, 0 1px 0 1px var(--edge), inset 0 2px 8px #000; }
+.tube { position: relative; overflow: hidden; border-radius: 14px; min-height: 470px; display: grid; align-items: center; padding: 48px clamp(22px, 5vw, 60px); background: radial-gradient(120% 100% at 60% 40%, var(--screen-2), var(--screen) 75%); }
+.tube::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(118deg, #ffffff0a 0 22%, #fff0 22.3%), repeating-linear-gradient(#0000 0 2px, #00000026 2px 3px); box-shadow: inset 0 0 70px #0009; }
+.tube canvas { position: absolute; right: 0; top: 0; width: 58%; height: 100%; }
+.pitch { position: relative; max-width: 500px; }
+h1 { font-size: clamp(33px, 5.6vw, 55px); text-shadow: 0 0 26px color-mix(in srgb, var(--p) 40%, transparent); }
+.pitch p { margin-top: 16px; font-size: 19px; }
+
+/* Keys on the case */
+.panel { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 24px; margin-top: 22px; }
+.keys { display: flex; flex-wrap: wrap; gap: 12px; }
+.key { display: block; border: 0; border-radius: 10px; padding: 0 5px 9px; background: var(--cap-side); box-shadow: 0 0 0 2px #0007, 0 4px 8px #0006; text-decoration: none; font: inherit; cursor: pointer; }
+.key > span { display: grid; align-content: center; min-height: 58px; padding: 6px 20px; border-radius: 8px; color: var(--cap-ink); background: linear-gradient(var(--cap-a), var(--cap-b)); box-shadow: inset 0 1px 0 #ffffff38; font-weight: 600; line-height: 1.25; transition: transform .06s; }
+.key small { font-size: 14px; font-weight: 500; }
+.key:hover > span { filter: brightness(1.1); } .key:active > span, .key[aria-pressed=true] > span { transform: translateY(5px); }
+.key.main { background: color-mix(in srgb, var(--hot), #000 55%); } .key.main > span { background: linear-gradient(color-mix(in srgb, var(--hot), #fff 14%), var(--hot)); color: var(--hot-ink); }
+.shells { color: var(--case-ink); } .shells p { font-weight: 600; font-size: 15px; margin-bottom: 8px; }
+.shells .key > span { min-height: 40px; padding: 4px 14px; } .shells .key[aria-pressed=true] { box-shadow: 0 0 0 2px #0007, 0 0 16px var(--p); } .shells .key[aria-pressed=true] > span { background: var(--p); color: var(--screen); }
+
+/* Below the device */
+main section { padding: 84px 0 0; }
+.shot { display: block; width: 100%; height: auto; border-radius: 10px; box-shadow: 0 24px 70px #000b, 0 0 0 1px var(--line); }
+.split { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: 48px; align-items: center; }
+.split.flip { grid-template-columns: minmax(0, 8fr) minmax(0, 5fr); } .split.flip > :first-child { order: 2; }
+.split p { margin-top: 14px; color: var(--dim); }
+.dl { width: 100%; border-collapse: collapse; margin-top: 22px; }
+.dl th, .dl td { text-align: left; padding: 14px 16px 14px 0; border-top: 1px solid var(--line); vertical-align: top; } .dl th { font-weight: 600; width: 22%; } .dl td:last-child { color: var(--dim); }
+.dl td a { font-weight: 600; white-space: nowrap; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 24px 56px; } .two p { color: var(--dim); margin-top: 12px; }
+code { font: 15px Departure, monospace; color: var(--p); overflow-wrap: anywhere; }
+footer { margin-top: 90px; padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--dim); } footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 28px; }
+@media (max-width: 820px) {
+  .tube { align-items: end; padding-top: 290px; } .tube canvas { width: 100%; height: 300px; }
+  .split, .split.flip, .two { grid-template-columns: minmax(0, 1fr); gap: 24px; } .split.flip > :first-child { order: 0; }
+  .vents { visibility: hidden; } main section { padding-top: 60px; } h2 { font-size: 22px; }
+  .dl tr { display: grid; padding: 12px 0; border-top: 1px solid var(--line); } .dl th, .dl td { border: 0; padding: 2px 0; width: auto; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .key > span { transition: none; } }
+</style>
+</head>
+<body>
+<header class="case"><div class="wrap">
+  <div class="top">
+    <span class="brand"><svg width="34" height="30" viewBox="280 230 570 510" aria-hidden="true"><path d="M690 566V452a190 190 0 0 0-380 0v262q32-54 64 0t64 0 64 0 64 0 64 0q24-44 24-90 0-58 60-58h54" fill="none" stroke="currentColor" stroke-width="44" stroke-linecap="round" stroke-linejoin="round"/><path d="M744 532h62v12h34v12h-34v20h34v12h-34v12h-62z" fill="currentColor"/><g class="eyes"><rect x="408" y="430" width="50" height="78" rx="10"/><rect x="530" y="430" width="50" height="78" rx="10"/></g></svg>Ghostwire</span>
+    <span class="vents" aria-hidden="true"></span>
+    <a href="https://github.com/timmatheson/GhostWire">Source on GitHub</a>
+  </div>
+  <div class="bezel"><div class="tube">
+    <canvas id="ghost" aria-hidden="true"></canvas>
+    <div class="pitch">
+      <h1>Own your music again</h1>
+      <p>Ghostwire is peer-to-peer file sharing and torrents, built into a cyberdeck. Search what other people share, keep the files, and play them on a tape deck. There’s no central server and no account.</p>
+    </div>
+  </div></div>
+  <div class="panel">
+    <div class="keys" id="get">
+      <a class="key main" href="#download"><span>Download Ghostwire<small>Free for macOS, Windows and Linux</small></span></a>
+    </div>
+    <div class="shells" role="group" aria-label="Choose a shell"><p>Pick a shell</p><div class="keys">
+      <button class="key" type="button" data-set="blackice" aria-pressed="true"><span>Black Ice</span></button>
+      <button class="key" type="button" data-set="atomic" aria-pressed="false"><span>Atomic Purple</span></button>
+      <button class="key" type="button" data-set="beige" aria-pressed="false"><span>Beige Box</span></button>
+    </div></div>
+  </div>
+</div></header>
+
+<main class="wrap">
+  <section><img class="shot" id="hero" src="screenshots/home.webp" width="1600" height="977" alt="The Ghostwire app"></section>
+
+  <section class="split">
+    <div><h2>Find people, not feeds</h2><p>Your search goes straight to other people’s shared folders. Browse a whole shelf, say hello in a room, or start a private one with a key.</p><p>Files arrive from several people at once, resume if you drop off, and every chunk is checked before it’s kept.</p></div>
+    <img class="shot" src="screenshots/people.webp" width="1600" height="977" loading="lazy" alt="The People view, with a live 3D map of connections">
+  </section>
+
+  <section class="split flip">
+    <div><h2>Put the tape in</h2><p>Your library plays on a cassette whose reels wind as the song does, next to a live spectrum display. The key clicks, boot chirps and tape clunks are all synthesized as you go.</p></div>
+    <img class="shot" src="screenshots/library.webp" width="1600" height="977" loading="lazy" alt="The library, with a cassette playing">
+  </section>
+
+  <section class="split">
+    <div><h2>Never an empty shelf</h2><p>Ghostwire also searches netlabel albums and live shows on the Internet Archive, all free to download. So there’s plenty to hear even when nobody else is around.</p><p>Magnet links and .torrent files work too. And if you click the logo, you get this.</p></div>
+    <img class="shot" src="screenshots/cracktro.webp" width="1600" height="933" loading="lazy" alt="A retro cracktro with copper bars and a sine-wave text scroller">
+  </section>
+
+  <section id="download">
+    <h2>Download version 1.0.0</h2>
+    <table class="dl">
+      <tr><th scope="row">Mac, Apple Silicon</th><td><a href="https://github.com/timmatheson/GhostWire/releases/latest/download/Ghostwire-mac-apple-silicon.dmg">Download .dmg</a></td><td>M1 or newer</td></tr>
+      <tr><th scope="row">Mac, Intel</th><td><a href="https://github.com/timmatheson/GhostWire/releases/latest/download/Ghostwire-mac-intel.dmg">Download .dmg</a></td><td>Most Macs from 2020 or earlier</td></tr>
+      <tr><th scope="row">Windows</th><td><a href="https://github.com/timmatheson/GhostWire/releases/latest/download/Ghostwire-windows.exe">Download .exe</a></td><td>Windows 10 or 11, 64-bit</td></tr>
+      <tr><th scope="row">Debian, Ubuntu, Mint</th><td><a href="https://github.com/timmatheson/GhostWire/releases/latest/download/Ghostwire-linux.deb">Download .deb</a></td><td>64-bit</td></tr>
+      <tr><th scope="row">Other Linux</th><td><a href="https://github.com/timmatheson/GhostWire/releases/latest/download/Ghostwire-linux.AppImage">Download .AppImage</a></td><td>64-bit. Mark it executable first: <code>chmod +x Ghostwire-linux.AppImage</code></td></tr>
+    </table>
+  </section>
+
+  <section class="two">
+    <div><h2>Opening it the first time</h2><p>These builds aren’t signed with a paid certificate, so your system will warn you.</p><p><strong>Mac:</strong> try to open Ghostwire once, then go to System Settings, Privacy &amp; Security, and choose Open Anyway.</p><p><strong>Windows:</strong> choose More info, then Run anyway.</p><p>If you’d rather not trust a download, <a href="https://github.com/timmatheson/GhostWire#run-from-source">build it from source</a>, or compare it with the <a href="https://github.com/timmatheson/GhostWire/releases/latest/download/SHA256SUMS.txt">checksums</a>.</p></div>
+    <div><h2>Before you jack in</h2><p>Connections are encrypted but not anonymous. People you connect to, and anyone in a torrent swarm, can see your IP address.</p><p>Only share files you have the right to share, and support the artists you love.</p><p>This is version 1. It’s had the most use on Intel Macs, so if something breaks on yours, <a href="https://github.com/timmatheson/GhostWire/issues">tell us about it</a>.</p></div>
+  </section>
+</main>
+
+<footer><div class="wrap"><span>Free and open source under the MIT license.</span><a href="https://github.com/timmatheson/GhostWire">GitHub</a><a href="https://github.com/timmatheson/GhostWire/releases">All releases</a></div></footer>
+<script src="site.js"></script>
+</body>
+</html>

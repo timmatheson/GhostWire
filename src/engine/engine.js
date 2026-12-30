@@ -9,6 +9,7 @@ import { JsonStore, isHex, cleanText, shareProblem, safeName } from './util.js'
 import { Library } from './library.js'
 import { Network } from './p2p.js'
 import { Transfers } from './transfers.js'
+import { Party } from './party.js'
 import { Torrents } from './torrents.js'
 import { searchArchive } from './archive.js'
 import { Torznab, parseSource } from './torznab.js'
@@ -59,6 +60,9 @@ export class Engine extends EventEmitter {
     this.net = new Network({ library: this.library, keyPair: this.keyPair, config: this.netConfig, bootstrap: this.bootstrap, onBytes, profile: () => ({ handle: this.config.handle, status: this.config.status }) })
     this.transfers = new Transfers({ dir: this.dir, network: this.net, downloadDir: () => this.config.downloadDir, downloadLimit: this.config.limits.down })
     this.torrents = new Torrents({ dir: this.dir, downloadDir: () => this.config.downloadDir, limits: this.config.limits, seedAfter: () => this.config.seedAfter, onBytes, clientOpts: this.torrentOpts })
+
+    this.party = new Party({ dir: this.dir, network: this.net, library: this.library, limiter: this.transfers.limiter })
+    this.party.on('change', () => this._soon('party', () => this.party.view()))
 
     this.net.on('results', r => this.emit('push', 'results', r))
     this.net.on('peers', () => this._soon('peers', () => this.net.list()))
@@ -130,7 +134,7 @@ export class Engine extends EventEmitter {
 
   /** Methods the UI may call. */
   api = {
-    boot: () => ({ id: this.id, config: this.publicConfig(), library: this.libraryInfo(), scan: this.library.scan, chat: this.logs.data, tick: this.torrents ? this.tick() : null }),
+    boot: () => ({ id: this.id, config: this.publicConfig(), library: this.libraryInfo(), scan: this.library.scan, chat: this.logs.data, party: this.party?.view() || null, tick: this.torrents ? this.tick() : null }),
 
     onboard: async ({ handle, folders = [], shareDownloads }) => {
       this.config.handle = cleanText(handle, 24).trim() || 'ghost' + crypto.randomInt(1000, 9999)
@@ -234,7 +238,12 @@ export class Engine extends EventEmitter {
       this._saveConfig()
       return name
     },
-    leaveRoom: name => { this.config.rooms = this.config.rooms.filter(r => r.name !== name); this._net().leaveRoom(name); this._saveConfig() },
+    partyHost: room => this._net() && this.party.host(room),
+    partyCast: deck => this._net() && this.party.cast(deck),
+    partyEnd: () => this._net() && this.party.end(),
+    tuneIn: id => this._net() && this.party.tune(id),
+    tuneOut: () => this._net() && this.party.leave(),
+    leaveRoom: name => { this.party?.leftRoom(name); this.config.rooms = this.config.rooms.filter(r => r.name !== name); this._net().leaveRoom(name); this._saveConfig() },
 
     friend: ({ id, handle }) => {
       if (!isHex(id) || id === this.id) throw new Error('That is not a valid Ghostwire ID')
@@ -248,6 +257,7 @@ export class Engine extends EventEmitter {
       if (!this.config.blocked.some(f => f.key === id)) this.config.blocked.push({ key: id, handle: cleanText(handle, 24) })
       this.net?.removeFriend(id)
       this.net?.block(id)
+      this.party?.drop(id)
       this._saveConfig()
     },
     unblock: id => { drop(this.config.blocked, id); this._saveConfig() }
@@ -258,6 +268,7 @@ export class Engine extends EventEmitter {
     media: ref => {
       const [type, a, b] = ref.split('/')
       if (type === 'f' && isHex(a)) return this.library.byRoot.get(a)?.path || null
+      if (type === 'p' && isHex(a)) return this.party?.media(a) || null
       if (type === 't' && isHex(a, 20)) return this.torrents?.filePath(a, Number(b)) || null
       return null
     },
@@ -295,7 +306,7 @@ export class Engine extends EventEmitter {
     clearInterval(this.ticker)
     clearInterval(this.rescanTimer)
     this.running = false
-    await Promise.allSettled([this.transfers?.close(), this.torrents?.close(), this.library.close(), this.store.flush(), this.logs.flush()])
+    await Promise.allSettled([this.party?.close(), this.transfers?.close(), this.torrents?.close(), this.library.close(), this.store.flush(), this.logs.flush()])
     await Promise.race([this.net?.stop(), new Promise(resolve => setTimeout(resolve, 2000))])
   }
 }

@@ -4,6 +4,7 @@ import * as S from './state.js'
 import { view, config, go, modal, online, rates, busy, unread, maximized, info, init, onReady, toast, openLink, call, browsing } from './state.js'
 import { sfx, measure, soundNames } from './audio.js'
 import * as player from './player.js'
+import * as party from './party.jsx'
 import { Icon, Mark } from './icons.jsx'
 import { Button, MenuLayer, Toasts, Modal, Switch } from './parts.jsx'
 import { Deck } from './deck.jsx'
@@ -160,6 +161,6 @@ function App () {
 }
 
 // Hooks for the automated UI test.
-window.__gw = { state: S, player, measure, soundNames }
+window.__gw = { state: S, player, party, measure, soundNames }
 const Failed = ({ why }) => <div class="failed"><h1>The deck didn’t start</h1><p>{why}</p><Button kind="hot" onClick={() => location.reload()}>Try again</Button></div>
 init().then(() => { player.restore(); render(<App />, document.getElementById('root')) }, err => render(<Failed why={err.message} />, document.getElementById('root')))

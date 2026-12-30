@@ -17,6 +17,7 @@ const walk = !flags.includes('--reopen'); const reopen = !flags.includes('--walk
 const shots = path.resolve('test-output'); await fs.mkdir(shots, { recursive: true })
 const base = await fs.mkdtemp(path.join(os.tmpdir(), 'gw-ui-'))
 const step = async (name, fn) => { const t = Date.now(); await fn(); console.log(`✔ ${name} (${Date.now() - t}ms)`) }
+const until = async fn => { for (let i = 0; i < 200; i++) { if (await fn()) return; await new Promise(resolve => setTimeout(resolve, 50)) } throw new Error('timed out: ' + fn) }
 const TORRENT = { dht: false, lsd: false, natUpnp: false, natPmp: false, tracker: false }
 
 const HASH = 'c12fe1c06bba254a9dc9f519b335aa7c1367a88a'
@@ -110,6 +111,28 @@ try {
     await page.locator('.msg').nth(1).waitFor(); await page.fill('.talk .prompt input', 'grabbing it now, thank you <b>both</b>'); await page.press('.talk .prompt input', 'Enter')
     await page.locator('.msg.me').waitFor(); await page.waitForTimeout(200); await shot('09-chat')
     assert.ok(ana.logs.data.rooms['#lobby'].some(m => m.text.includes('<b>both</b>')))
+  })
+  await step('listening party: tune in, stay in sync on every tab, tune out', async () => {
+    const song = [...ana.library.entries.values()].find(e => e.name === 'Dial Tone Heart.mp3') // the app has this one already
+    ana.api.partyHost('#lobby'); ana.api.partyCast({ root: song.root, playing: true, pos: 2 })
+    await page.locator('.party').waitFor(); await page.waitForTimeout(300); await shot('09b-party-offered')
+    await page.locator('.deck .btn', { hasText: 'Tune in' }).click()
+    const gap = () => page.evaluate(() => { const { party, player } = window.__gw; const p = party.tunedTo.value; return player.heard() - (p.pos + (Date.now() + window.__gw.state.party.value.tuned.offset - p.at) / 1000) })
+    await page.waitForFunction(() => window.__gw.player.playing.value && window.__gw.player.position.value > 3); await page.waitForTimeout(3500)
+    const near = await gap(); assert.ok(Math.abs(near) < 0.08, 'in sync: ' + near); await shot('09c-party-tuned')
+    for (const v of ['Search', 'Transfers', 'Library', 'People', 'Settings', 'Chat']) { await nav(v); await page.waitForTimeout(250); assert.equal(await page.evaluate(() => window.__gw.player.playing.value), true, 'still playing on ' + v) }
+    const later = await gap(); assert.ok(Math.abs(later) < 0.08, 'still in sync: ' + later); console.log(`   ${Math.round(near * 1000)}ms, then ${Math.round(later * 1000)}ms apart`)
+    ana.api.partyCast({ root: song.root, playing: false, pos: 9 }); await page.waitForFunction(() => !window.__gw.player.playing.value)
+    ana.api.partyCast({ root: song.root, playing: true, pos: 9 }); await page.waitForFunction(() => window.__gw.player.playing.value)
+    await page.locator('.deck .btn', { hasText: 'Tune out' }).click(); await page.locator('.bay-empty').first().waitFor({ state: 'attached' }); assert.equal(await page.evaluate(() => window.__gw.player.playing.value), false); ana.api.partyEnd(); await page.locator('.party').waitFor({ state: 'detached' }); assert.equal(await page.locator('.toast', { hasText: 'over' }).count(), 0)
+  })
+  await step('listening party: host one from the deck', async () => {
+    await shot('09d-party-start'); await page.locator('.deck .btn', { hasText: 'Start a listening party' }).click(); await page.locator('.party').waitFor()
+    await nav('Library'); await page.locator('.tr:not(.th) .btn').first().click(); await until(() => ana.party.view().list[0]?.song && ana.party.view().list[0].playing)
+    ana.api.tuneIn(ana.party.view().list[0].id); await until(() => ana.party.view().tuned.ref); await page.waitForFunction(() => window.__gw.party.hosting.value.ears.length === 1)
+    await nav('Chat'); await page.waitForTimeout(400); await shot('09e-party-hosting')
+    await page.locator('.deck .btn', { hasText: 'End party' }).click(); await until(() => !ana.party.view().list.length)
+    assert.equal(await page.evaluate(() => window.__gw.player.playing.value), true, 'ending a party leaves your own music on')
   })
   await step('skins and settings', async () => {
     await nav('Settings'); await shot('10-holo-settings'); await page.locator('.skins button').nth(2).click(); await page.waitForTimeout(300); await shot('10-atomic-settings')

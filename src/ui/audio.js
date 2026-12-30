@@ -85,6 +85,8 @@ const SOUNDS = {
   message () { tone(988, 0.05, { type: 'triangle', gain: 0.13 }); tone(1319, 0.1, { type: 'triangle', gain: 0.12, at: 0.055, wet: 0.3 }) },
   error () { tone(150, 0.13, { type: 'sawtooth', gain: 0.13, cut: 900 }); tone(112, 0.22, { type: 'sawtooth', gain: 0.13, at: 0.13, cut: 900 }) },
   tapeIn () { noise(0.03, { freq: 900, q: 1, gain: 0.48 }); tone(120, 0.08, { type: 'sine', to: 55, gain: 0.36 }); noise(0.05, { freq: 1700, q: 1, gain: 0.28, at: 0.11 }); tone(90, 0.1, { type: 'sine', to: 45, gain: 0.28, at: 0.11 }) },
+  // Turning a radio dial until the station comes in.
+  tune () { noise(0.34, { freq: 900, to: 4200, q: 6, gain: 0.3 }); tone(420, 0.3, { type: 'sine', to: 880, gain: 0.08, wet: 0.4 }); tone(659, 0.09, { type: 'triangle', gain: 0.1, at: 0.32, wet: 0.5 }); tone(988, 0.2, { type: 'triangle', gain: 0.1, at: 0.4, wet: 0.5 }) },
   tapeStop () { noise(0.03, { freq: 1200, q: 1, gain: 0.81 }); tone(140, 0.07, { type: 'sine', to: 60, gain: 0.72 }) },
   skin () { noise(0.3, { freq: 400, to: 4000, q: 3, gain: 0.12 }); [392, 523, 784].forEach((f, i) => tone(f, 0.3, { type: 'triangle', gain: 0.07, at: i * 0.05, wet: 0.5 })) },
   boot () {

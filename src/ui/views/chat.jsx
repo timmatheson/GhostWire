@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks'
 import { chat, channel, config, peers, unread, openChannel, call, attempt, me, modal } from '../state.js'
 import { Button, openMenu, Empty } from '../parts.jsx'
-import { Sigil } from '../icons.jsx'
+import { Icon, Sigil } from '../icons.jsx'
 import { time, count } from '../format.js'
 import { personMenu } from './people.jsx'
+import { PartyStrip, partiesIn } from '../party.jsx'
 import { sfx } from '../audio.js'
 
 export function ChatView () {
@@ -28,7 +29,7 @@ export function ChatView () {
     // Keep the draft if sending fails, so nothing typed is lost.
     attempt(() => window.gw.call(isRoom ? 'say' : 'dm', isRoom ? { room: key, text } : { id: key, text }).then(() => { if (input.current) input.current.value = '' }))
   }
-  const Tab = ({ k, label, dot }) => <button type="button" class={'chan' + (k === key ? ' on' : '')} onClick={() => { sfx('tap'); openChannel(k) }}>{dot !== undefined && <i class={dot ? 'live' : ''} />}<span>{label}</span>{unread.value[k] > 0 && <b>{unread.value[k]}</b>}</button>
+  const Tab = ({ k, label, dot }) => <button type="button" class={'chan' + (k === key ? ' on' : '')} onClick={() => { sfx('tap'); openChannel(k) }}>{dot !== undefined && <i class={dot ? 'live' : ''} />}<span>{label}</span>{k.startsWith('#') && partiesIn(k).length > 0 && <Icon name="phones" />}{unread.value[k] > 0 && <b>{unread.value[k]}</b>}</button>
   return (
     <section class="view chat">
       <nav class="chans" aria-label="Conversations">
@@ -40,6 +41,7 @@ export function ChatView () {
       <div class="talk">
         <header class="head"><h1>{title}</h1><span class="dim">{isRoom ? count(here.length + 1, 'person', 'people') : on.has(key) ? 'Online, encrypted end to end' : 'Offline'}</span>
           <div class="acts">{isRoom ? key !== '#lobby' && <Button onClick={() => { call('leaveRoom', key); openChannel('#lobby') }}>Leave room</Button> : on.has(key) && <Button onClick={e => openMenu(e, personMenu(on.get(key)))}>Options</Button>}</div></header>
+        {isRoom && <PartyStrip room={key} />}
         <div class="log" ref={box} role="log" onScroll={e => { const b = e.currentTarget; stick.current = b.scrollHeight - b.scrollTop - b.clientHeight < 40 }}>
           {!log.length && <Empty title={isRoom ? 'Quiet in here' : 'Say hello'}>{isRoom ? 'Messages only reach people who are online now. Nothing is stored on a server.' : 'Only the two of you can read this.'}</Empty>}
           {log.map((m, i) => {

@@ -16,6 +16,21 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run dist
+      # Open the packaged app five times over, the way a returning user would.
+      - name: Open the Mac app (Apple Silicon)
+        if: runner.os == 'macOS'
+        run: node test/ui.mjs release/mac-arm64/Ghostwire.app/Contents/MacOS/Ghostwire --reopen
+      - name: Open the Mac app (Intel, under Rosetta)
+        if: runner.os == 'macOS'
+        run: node test/ui.mjs release/mac/Ghostwire.app/Contents/MacOS/Ghostwire --reopen
+      - name: Open the Windows app
+        if: runner.os == 'Windows'
+        run: node test/ui.mjs release/win-unpacked/Ghostwire.exe --reopen
+      - name: Open the Linux app
+        if: runner.os == 'Linux'
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          xvfb-run -a node test/ui.mjs release/linux-unpacked/ghostwire --reopen
       - uses: actions/upload-artifact@v4
         with:
           name: ghostwire-${{ matrix.os }}
@@ -24,3 +39,25 @@ jobs:
             release/*.exe
             release/*.AppImage
             release/*.deb
+  # Pushing a version tag drafts a release with the names the website links to. Publish it by hand.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: in, merge-multiple: true }
+      - run: |
+          mkdir out
+          mv in/*-arm64.dmg out/Ghostwire-mac-apple-silicon.dmg
+          mv in/*-x64.dmg out/Ghostwire-mac-intel.dmg
+          mv in/*.exe out/Ghostwire-windows.exe
+          mv in/*.deb out/Ghostwire-linux.deb
+          mv in/*.AppImage out/Ghostwire-linux.AppImage
+          cd out && sha256sum Ghostwire-* > SHA256SUMS.txt && cat SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" ./* --draft --verify-tag --title "Ghostwire ${GITHUB_REF_NAME#v}" --notes "Draft"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

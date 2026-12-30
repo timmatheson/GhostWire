@@ -57,7 +57,7 @@ npm start
 
 To build an installer for your system, run `npm run dist`. It lands in `release/`.
 
-**Status:** young, and tested by hand only on an Intel Mac. Torrent and SoundCloud search have automated tests against stand-in servers, but little use with real ones yet. Reports from Windows, Linux and Apple Silicon are very welcome.
+**Status:** young. Every build is opened automatically on Windows, Linux and both kinds of Mac, but it has been used by hand only on an Intel Mac. Torrent and SoundCloud search have automated tests against stand-in servers, but little use with real ones yet. Reports from Windows, Linux and Apple Silicon are very welcome.
 
 ### Shortcuts
 

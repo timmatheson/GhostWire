@@ -16,6 +16,7 @@ const MAX_JSON = 512 * 1024
 const SEARCH_TTL = 2
 const PAGE = 400
 const MAX_PENDING_UPLOADS = 64
+const MAX_PARTY = 8192
 
 const topicFor = (name, secret = '') => name === LOBBY
   ? blake(b4a.from('ghostwire:v1:lobby'))
@@ -222,6 +223,10 @@ export class Network extends EventEmitter {
       case 'q': return this._onquery(peer, m)
       case 'r': return this._onresults(peer, m)
       case 'msg': return this._onroom(peer, m)
+      case 'party': return this._onparty(peer, m)
+      case 'sync':
+        if (peer.buckets.misc.take()) this.emit('sync', peer, m)
+        return
       case 'dm': {
         if (!peer.buckets.chat.take()) return
         const text = cleanText(m.text, 2000).trim()
@@ -337,6 +342,31 @@ export class Network extends EventEmitter {
     const text = cleanText(m.text, 2000).trim()
     if (text) this.emit('room', { room: room.name, from: m.from, handle: cleanText(m.handle, 24).trim() || 'anon', ts: m.ts, text })
     const out = { t: 'msg', room: m.room, from: m.from, handle: m.handle, ts: m.ts, text: m.text, sig: m.sig }
+    for (const p of this.peers.values()) if (p !== peer && p.id !== m.from && p.rooms.has(m.room)) p.send(out)
+  }
+
+  /** Tell a room what a listening party is doing. Travels like a room message: signed, passed along once. */
+  cast (name, body) {
+    const room = this.rooms.get(name)
+    if (!room) return
+    const m = { t: 'party', room: room.id, from: this.id, body: JSON.stringify(body) }
+    const digest = partyDigest(m)
+    m.sig = b4a.toString(hcrypto.sign(digest, this.keyPair.secretKey), 'hex')
+    for (const p of this.peers.values()) if (p.rooms.has(room.id)) p.send(m)
+  }
+
+  _onparty (peer, m) {
+    if (!isHex(m.room) || !isHex(m.from) || !isHex(m.sig, 64) || typeof m.body !== 'string' || m.body.length > MAX_PARTY) return
+    if (m.from === this.id || !peer.buckets.relay.take()) return
+    const room = [...this.rooms.values()].find(r => r.id === m.room)
+    if (!room || this.config.blocked.some(b => b.key === m.from)) return
+    const digest = partyDigest(m); const key = b4a.toString(digest, 'hex')
+    if (this.seen.has(key) || !hcrypto.verify(digest, b4a.from(m.sig, 'hex'), b4a.from(m.from, 'hex'))) return
+    let body
+    try { body = JSON.parse(m.body) } catch { return }
+    if (!body || !Number.isSafeInteger(body.ts) || Math.abs(Date.now() - body.ts) > 10 * 60000 || !this._fresh(key)) return
+    this.emit('party', { room: room.name, from: m.from, body })
+    const out = { t: 'party', room: m.room, from: m.from, body: m.body, sig: m.sig }
     for (const p of this.peers.values()) if (p !== peer && p.id !== m.from && p.rooms.has(m.room)) p.send(out)
   }
 
@@ -470,8 +500,10 @@ function msgDigest (m) {
   return blake(b4a.from(JSON.stringify(['ghostwire-msg', m.room, m.from, m.handle, m.ts, m.text])))
 }
 
+const partyDigest = m => blake(b4a.from(JSON.stringify(['ghostwire-party', m.room, m.from, m.body])))
+
 /** Validate a file record that came from another machine. */
-function cleanHit (h, peer) {
+export function cleanHit (h, peer) {
   if (!h || !isHex(h.root) || typeof h.name !== 'string' || !Number.isSafeInteger(h.size) || h.size <= 0) return null
   const name = cleanText(h.name, 255)
   const num = v => Number.isFinite(v) && v > 0 ? Math.round(v) : undefined

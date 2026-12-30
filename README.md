@@ -17,6 +17,7 @@ Remember when finding music meant meeting the people who had it? Ghostwire bring
 - **You decide what's shared.** Share a folder, hold back any single file in it, and choose whether torrents keep uploading when they finish.
 - **SoundCloud search.** Find tracks with your own API key and open them on SoundCloud. Its rules don't let other apps save tracks, so Ghostwire doesn't.
 - **A tape deck.** Plays your library on a cassette whose reels wind with the song, beside a live spectrum display.
+- **Listening parties.** Open a room, press **Start a listening party** on the deck, and everyone who tunes in hears your tape at the same moment. It plays on while you use the rest of the app.
 - **Chat.** Public rooms, private rooms with a key, and direct messages.
 - **A ghost with moods.** His wire plugs into whatever is moving, he wears headphones when music plays, and he has opinions about a free internet.
 - **Sounds.** Key clicks, a boot sequence and more, all synthesized live. No samples.
@@ -29,6 +30,8 @@ Remember when finding music meant meeting the people who had it? Ghostwire bring
 | **Library** and the tape deck | **People**, with a live map of your connections |
 | ![Atomic Purple shell](docs/screenshots/atomic-purple.webp) | ![Beige Box shell](docs/screenshots/beige-box.webp) |
 | The **Atomic Purple** shell | The **Beige Box** shell |
+| ![A listening party in a chat room, with two tape decks in sync](docs/screenshots/party.webp) | |
+| **Listening party**, tuned in to someone's deck | |
 
 The hologram is the default look. The original **Black Ice** shell is still there too, in Settings.
 
@@ -89,6 +92,7 @@ You can also drop a `.torrent` file on the window to download it, or a folder to
 | `src/main` | The Electron shell. The interface is sandboxed and reaches the engine only through a fixed set of calls. |
 | `src/engine/p2p.js` | Finds people on the public [Hyperswarm](https://github.com/holepunchto/hyperswarm) DHT. Each user is an ed25519 key. Searches reach connected peers and one hop beyond. Room messages are signed and passed along by members. |
 | `src/engine/hash.js`, `transfers.js` | A file's address is a hash of its size and its 256 KB chunk hashes, so the same file from different people is one download. Sources that send bad data are dropped. |
+| `src/engine/party.js` | Listening parties. The host signs what their deck is doing; listeners fetch the song, measure the gap between the two clocks, and nudge playback to match. Party songs are kept out of your downloads and aren't shared on. |
 | `src/engine/library.js` | Indexes your folders and answers searches. |
 | `src/engine/torrents.js` | [WebTorrent](https://webtorrent.io) over TCP, uTP and web seeds. |
 | `src/engine/torznab.js`, `soundcloud.js`, `archive.js` | Search beyond the network. API keys stay in the engine and never reach the interface. |

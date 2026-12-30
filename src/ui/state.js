@@ -15,6 +15,7 @@ export const transfers = signal([])
 export const torrents = signal([])
 export const rates = signal({ down: 0, up: 0, swarm: 0, session: { up: 0, down: 0 }, stats: { up: 0, down: 0 } })
 export const chat = signal({ rooms: {}, dms: {} })
+export const party = signal({ list: [], tuned: null })
 export const unread = signal({})
 export const view = signal('search')
 export const channel = signal('#lobby')
@@ -167,6 +168,7 @@ const PUSH = {
   results: addHits,
   room: m => addChat('rooms', m.room, m),
   dm: m => addChat('dms', m.with, m),
+  party: p => { party.value = p },
   upload: u => { lastUpload.value = { ...u, at: Date.now() } },
   done: d => { sfx('done'); finished(d.name) },
   notice: n => toast(n.text, n.level),
@@ -180,7 +182,7 @@ async function takeLinks () {
 async function load () {
   const b = await window.gw.call('boot')
   batch(() => {
-    me.value = b.id; config.value = b.config; library.value = b.library; scan.value = b.scan; chat.value = b.chat
+    me.value = b.id; config.value = b.config; library.value = b.library; scan.value = b.scan; chat.value = b.chat; party.value = b.party || { list: [], tuned: null }
     onTick(b.tick)
   })
   applySound()

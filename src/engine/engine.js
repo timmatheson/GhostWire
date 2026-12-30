@@ -11,13 +11,15 @@ import { Network } from './p2p.js'
 import { Transfers } from './transfers.js'
 import { Torrents } from './torrents.js'
 import { searchArchive } from './archive.js'
+import { Torznab, parseSource } from './torznab.js'
+import { SoundCloud } from './soundcloud.js'
 
 const LOBBY = '#lobby'
-const SETTINGS = ['skin', 'sound', 'volume', 'crt', 'motion', 'player', 'closeToTray', 'magnets', 'notify']
+const SETTINGS = ['skin', 'sound', 'volume', 'crt', 'motion', 'player', 'closeToTray', 'magnets', 'notify', 'seedAfter', 'quotes']
 
 /** Everything behind the UI. Runs in its own process and never touches the DOM or Electron. */
 export class Engine extends EventEmitter {
-  constructor ({ dir, defaultDownloads, bootstrap, torrentOpts }) {
+  constructor ({ dir, defaultDownloads, bootstrap, torrentOpts, soundcloud }) {
     super()
     fs.mkdirSync(dir, { recursive: true })
     this.dir = dir
@@ -26,15 +28,21 @@ export class Engine extends EventEmitter {
     this.store = new JsonStore(path.join(dir, 'config.json'), {
       handle: '', status: '', onboarded: false, downloadDir: defaultDownloads, shareDownloads: true,
       folders: [], friends: [], blocked: [], rooms: [], limits: { down: 0, up: 0 },
-      skin: 'blackice', sound: true, volume: 0.5, crt: true, motion: true, player: {}, closeToTray: false, magnets: false, notify: true,
+      sources: [], soundcloud: {}, hidden: [], seedAfter: true, quotes: true, look: 1,
+      skin: 'holo', sound: true, volume: 0.5, crt: true, motion: true, player: {}, closeToTray: false, magnets: false, notify: true,
       stats: { up: 0, down: 0 }
     })
     this.config = this.store.data
+    // 1.1 brought a new look. Move people off the old default once; skins they picked stay.
+    if (this.config.look < 2) { if (this.config.skin === 'blackice') this.config.skin = 'holo'; this.config.look = 2; this.store.save() }
+    this.torznab = new Torznab()
+    this.soundcloud = new SoundCloud(this.config.soundcloud, () => this.store.save(), soundcloud)
     this.keyPair = loadIdentity(path.join(dir, 'identity.key'))
     this.id = this.keyPair.publicKey.toString('hex')
     this.session = { up: 0, down: 0 }
     this.logs = new JsonStore(path.join(dir, 'chat.json'), { rooms: {}, dms: {} })
-    this.library = new Library({ dir, getFolders: () => [{ path: this.config.downloadDir, shared: this.config.shareDownloads }, ...this.config.folders] })
+    this.hidden = new Set(this.config.hidden)
+    this.library = new Library({ dir, getFolders: () => [{ path: this.config.downloadDir, shared: this.config.shareDownloads }, ...this.config.folders], getHidden: () => this.hidden })
     this.library.on('change', () => { this.emit('push', 'library', this.libraryInfo()); this.net?.announce() })
     this.library.on('scan', s => this.emit('push', 'scan', { ...s }))
     this.running = false
@@ -50,7 +58,7 @@ export class Engine extends EventEmitter {
     this.netConfig = { blocked: this.config.blocked, friends: this.config.friends, uploadLimit: this.config.limits.up }
     this.net = new Network({ library: this.library, keyPair: this.keyPair, config: this.netConfig, bootstrap: this.bootstrap, onBytes, profile: () => ({ handle: this.config.handle, status: this.config.status }) })
     this.transfers = new Transfers({ dir: this.dir, network: this.net, downloadDir: () => this.config.downloadDir, downloadLimit: this.config.limits.down })
-    this.torrents = new Torrents({ dir: this.dir, downloadDir: () => this.config.downloadDir, limits: this.config.limits, onBytes, clientOpts: this.torrentOpts })
+    this.torrents = new Torrents({ dir: this.dir, downloadDir: () => this.config.downloadDir, limits: this.config.limits, seedAfter: () => this.config.seedAfter, onBytes, clientOpts: this.torrentOpts })
 
     this.net.on('results', r => this.emit('push', 'results', r))
     this.net.on('peers', () => this._soon('peers', () => this.net.list()))
@@ -105,13 +113,14 @@ export class Engine extends EventEmitter {
   libraryInfo () {
     return {
       totals: this.library.totals(),
-      items: [...this.library.entries.values()].map(e => ({ root: e.root, name: e.name, dir: e.dir, size: e.size, kind: e.kind, ext: e.ext, meta: e.meta, shared: e.shared, added: e.added }))
+      items: [...this.library.entries.values()].map(e => ({ root: e.root, name: e.name, dir: e.dir, size: e.size, kind: e.kind, ext: e.ext, meta: e.meta, shared: e.shared, folderShared: e.folderShared, added: e.added }))
     }
   }
 
   publicConfig () {
-    const { stats, ...rest } = this.config
-    return structuredClone(rest)
+    // API keys stay in the engine; the interface only learns that they are set.
+    const { stats, soundcloud, sources, hidden, ...rest } = this.config
+    return structuredClone({ ...rest, soundcloud: this.soundcloud.ready, sources: sources.map(({ key, ...s }) => s) })
   }
 
   _saveConfig () {
@@ -167,7 +176,34 @@ export class Engine extends EventEmitter {
     rescan: () => { this.library.rescan() },
 
     search: ({ text, kind }) => this._net().search(text, kind),
-    archive: ({ text, collection, page }) => searchArchive(text, { collection, page }),
+    archive: ({ text, kind, page }) => searchArchive(text, { kind, page }),
+    addSource: async input => {
+      const s = parseSource(input)
+      if (this.config.sources.some(x => x.url === s.url)) throw new Error('You already have that source')
+      if (this.config.sources.length >= 30) throw new Error('That is a lot of sources. Remove one first.')
+      await this.torznab.test(s)
+      this.config.sources.push(s)
+      this._saveConfig()
+    },
+    toggleSource: ({ id, on }) => { const s = this.config.sources.find(x => x.id === id); if (s) { s.on = !!on; this._saveConfig() } },
+    removeSource: id => { this.config.sources = this.config.sources.filter(s => s.id !== id); this._saveConfig() },
+    torrentSearch: ({ id, text, kind }) => {
+      const s = this.config.sources.find(x => x.id === id)
+      if (!s) throw new Error('That source was removed')
+      return this.torznab.search(s, { text, kind })
+    },
+    grab: async id => { this._net(); const { link, name } = this.torznab.link(id); return this.torrents.add(link, { name }) },
+    connectSoundCloud: async keys => { await this.soundcloud.connect(keys); this._saveConfig() },
+    disconnectSoundCloud: () => { this.soundcloud.disconnect(); this._saveConfig() },
+    soundcloud: ({ text }) => this.soundcloud.search(text),
+    /** Keep single files private, even inside a shared folder. */
+    shareFiles: ({ roots, shared }) => {
+      const set = this.hidden
+      for (const r of [].concat(roots)) if (isHex(r)) shared ? set.delete(r) : set.add(r)
+      this.config.hidden = [...set]
+      this.store.save()
+      this.library.applyHidden()
+    },
     browse: id => this._net().browse(id),
 
     download: files => { this._net(); for (const f of [].concat(files).slice(0, 5000)) this.transfers.add(f) },

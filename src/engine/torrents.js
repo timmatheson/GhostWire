@@ -8,10 +8,11 @@ import { JsonStore, kindOf } from './util.js'
 const ANNOUNCE = ['udp://tracker.opentrackr.org:1337/announce', 'udp://open.stealth.si:80/announce', 'udp://exodus.desync.com:6969/announce']
 
 export class Torrents extends EventEmitter {
-  constructor ({ dir, downloadDir, limits = {}, onBytes, clientOpts = {} }) {
+  constructor ({ dir, downloadDir, limits = {}, seedAfter = () => true, onBytes, clientOpts = {} }) {
     super()
     this.dir = path.join(dir, 'torrents')
     this.downloadDir = downloadDir
+    this.seedAfter = seedAfter
     this.store = new JsonStore(path.join(dir, 'torrents.json'), { items: [] })
     this.items = this.store.data.items
     this.live = new Map() // infoHash -> webtorrent Torrent
@@ -32,11 +33,11 @@ export class Torrents extends EventEmitter {
   }
 
   /** @param source magnet link, info hash, http(s) .torrent URL, or raw .torrent bytes */
-  async add (source, { path: dest } = {}) {
+  async add (source, { path: dest, name } = {}) {
     if (typeof source === 'string') {
       source = source.trim()
       if (/^https?:\/\//i.test(source)) source = await fetchTorrent(source)
-      else if (!/^magnet:\?/i.test(source) && !/^([0-9a-f]{40}|[a-z2-7]{32})$/i.test(source)) throw new Error('That is not a magnet link, info hash or .torrent URL')
+      if (typeof source === 'string' && !/^magnet:\?/i.test(source) && !/^([0-9a-f]{40}|[a-z2-7]{32})$/i.test(source)) throw new Error('That is not a magnet link, info hash or .torrent URL')
     } else source = Buffer.from(source)
     let meta
     try { meta = await parseTorrent(source) } catch { throw new Error('That torrent is damaged or invalid') }
@@ -44,7 +45,7 @@ export class Torrents extends EventEmitter {
     const hash = meta.infoHash
     const known = this.items.find(i => i.hash === hash)
     if (known) { if (known.paused || known.error) await this.resume(hash); return hash }
-    const rec = { hash, name: meta.name || hash, path: dest || this.downloadDir(), added: Date.now(), paused: false, magnet: typeof source === 'string' ? source : null, size: meta.length || 0, skip: [] }
+    const rec = { hash, name: meta.name || name || hash, path: dest || this.downloadDir(), added: Date.now(), paused: false, magnet: typeof source === 'string' ? source : null, size: meta.length || 0, skip: [] }
     if (Buffer.isBuffer(source)) await fsp.writeFile(this._file(hash), source)
     this.items.unshift(rec)
     this._changed()
@@ -79,7 +80,11 @@ export class Torrents extends EventEmitter {
       t.on('upload', n => { rec.uploaded = (rec.uploaded || 0) + n; this.count('up', n) })
       t.on('done', () => {
         // 'done' also fires when existing data passes its recheck; only announce it once.
-        if (!rec.finished) { rec.finished = Date.now(); this.emit('done', { hash: rec.hash, name: t.name }) }
+        if (!rec.finished) {
+          rec.finished = Date.now()
+          this.emit('done', { hash: rec.hash, name: t.name })
+          if (!this.seedAfter()) this.pause(rec.hash)
+        }
         this._changed()
       })
     } finally { this.adding.delete(rec.hash) }
@@ -190,7 +195,18 @@ export class Torrents extends EventEmitter {
 }
 
 async function fetchTorrent (url) {
-  const res = await fetch(url, { signal: AbortSignal.timeout(30000) }).catch(() => { throw new Error('Could not download that torrent') })
+  let res
+  // Follow redirects by hand: indexers often redirect a download address to a magnet link.
+  for (let hop = 0; ; hop++) {
+    res = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(30000) }).catch(() => { throw new Error('Could not download that torrent') })
+    const to = res.status >= 300 && res.status < 400 && res.headers.get('location')
+    if (!to) break
+    await res.body?.cancel()
+    if (/^magnet:\?/i.test(to)) return to
+    if (hop >= 6) throw new Error('That torrent address goes round in circles')
+    url = new URL(to, url)
+    if (!/^https?:$/.test(url.protocol)) throw new Error('That torrent address is not safe to open')
+  }
   if (!res.ok) throw new Error(`Could not download that torrent (HTTP ${res.status})`)
   const max = 20 * 1024 * 1024
   const parts = []

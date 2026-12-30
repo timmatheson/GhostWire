@@ -36,7 +36,7 @@ function Display () {
   const { skin, motion } = config.value
   useEffect(() => {
     const cv = ref.current; const g = cv.getContext('2d')
-    const css = getComputedStyle(document.documentElement); const col = css.getPropertyValue('--p'); const hot = css.getPropertyValue('--hot')
+    const css = getComputedStyle(document.documentElement); const col = css.getPropertyValue('--p'); const hot = skin === 'holo' ? '#ffffff' : css.getPropertyValue('--hot')
     const N = 32; const peak = new Float32Array(N); const level = new Float32Array(N); const hist = new Float32Array(N * 2)
     let raf; let last = 0; let data; let tickAt = 0
     const draw = now => {

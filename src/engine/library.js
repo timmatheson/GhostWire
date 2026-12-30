@@ -12,10 +12,11 @@ export const normalize = s => String(s).toLowerCase().normalize('NFKD').replace(
 
 /** Indexes folders, hashes their files and answers searches. */
 export class Library extends EventEmitter {
-  constructor ({ dir, getFolders }) {
+  constructor ({ dir, getFolders, getHidden = () => new Set() }) {
     super()
     this.manifestDir = path.join(dir, 'manifests')
     this.getFolders = getFolders // -> [{ path, shared }]
+    this.getHidden = getHidden // -> Set of roots the user keeps to themselves
     this.cache = new JsonStore(path.join(dir, 'index.json'), { files: {} })
     this.entries = new Map() // absolute path -> entry
     this.byRoot = new Map() // root -> entry (a shared copy wins)
@@ -114,10 +115,18 @@ export class Library extends EventEmitter {
   _put (p, f, c) {
     const m = c.meta || {}
     this.entries.set(p, {
-      path: p, root: c.root, name: f.name, dir: f.dir, size: f.size, shared: f.shared, added: c.added || f.mtime,
+      path: p, root: c.root, name: f.name, dir: f.dir, size: f.size, shared: f.shared && !this.getHidden().has(c.root), folderShared: f.shared, added: c.added || f.mtime,
       kind: kindOf(f.name), ext: extOf(f.name), meta: c.meta,
       hay: ' ' + normalize([f.dir, f.name, m.artist, m.title, m.album].filter(Boolean).join(' '))
     })
+  }
+
+  /** Hiding goes by content, so every copy of a file is covered at once. */
+  applyHidden () {
+    const hidden = this.getHidden()
+    for (const e of this.entries.values()) e.shared = e.folderShared && !hidden.has(e.root)
+    this._reindex()
+    this.emit('change')
   }
 
   _reindex () {

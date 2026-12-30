@@ -4,6 +4,8 @@ import { Button, Empty, Meter, openMenu, Switch } from '../parts.jsx'
 import { bytes, speed, eta, count, playable } from '../format.js'
 import { Icon } from '../icons.jsx'
 import { playList, asTrack } from '../player.js'
+import { Chamber, holo, mood } from '../ghost.jsx'
+import { Gauges } from '../gauges.jsx'
 
 const PEER = { active: 'Downloading', queued: 'Queued', waiting: 'Waiting for a source', paused: 'Paused', error: 'Failed', done: 'Finished' }
 const TORRENT = { active: 'Downloading', metadata: 'Finding peers', checking: 'Checking files', starting: 'Starting', paused: 'Paused', error: 'Failed', seeding: 'Seeding' }
@@ -17,12 +19,15 @@ export async function makeTorrent (kind) {
   if (r) { window.gw.copy(r.magnet); toast('Now seeding. Magnet link copied.') }
 }
 
+const MOVING = ['active', 'metadata']
 export function TransfersView () {
   const a = transfers.value; const b = torrents.value
   const all = [...a.map(t => ({ ...t, type: 'peer', key: t.id })), ...b.map(t => ({ ...t, type: 'torrent', key: t.hash }))].sort((x, y) => y.added - x.added)
   const r = rates.value
+  const wait = all.length > 0 && !all.some(t => MOVING.includes(t.state)) && all.some(t => ['waiting', 'error'].includes(t.state))
   return (
-    <section class="view">
+    <section class="view transfers">
+      {holo.value && <><Chamber mood={wait && mood.value === 'idle' ? 'lost' : mood.value} /><aside class="side"><div class="stage" data-stage /><div class="panel"><Gauges /></div></aside></>}
       <header class="head">
         <h1>Transfers</h1>
         <div class="acts">
@@ -60,7 +65,7 @@ function Row ({ t }) {
     [over || !peer ? 'Remove from list (keep files)' : 'Cancel download', () => act('remove'), true]
   ]
   return (
-    <article class={'xfer ' + t.state} onContextMenu={e => openMenu(e, menu)}>
+    <article class={'xfer panel ' + t.state} data-plug={MOVING.includes(t.state) ? 'busy' : ['waiting', 'error'].includes(t.state) ? 'off' : undefined} data-speed={Math.min(1, (peer ? t.speed : t.down) / 4e6 || 0)} onContextMenu={e => openMenu(e, menu)}>
       <Icon name={peer ? t.kind : 'transfers'} size={24} />
       <div class="xfer-main">
         <div class="xfer-top"><h3 title={t.name}>{t.name}</h3><span class="rate">{!over && speed(peer ? t.speed : t.down)}{!peer && t.up > 50 && <em>{speed(t.up)} up</em>}</span></div>

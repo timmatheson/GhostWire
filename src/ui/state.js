@@ -6,7 +6,7 @@ export const ready = signal(false)
 export const me = signal('')
 export const info = signal({ platform: 'darwin', version: '' })
 export const maximized = signal(false)
-export const config = signal({ skin: 'blackice', crt: true, motion: true, friends: [], blocked: [], rooms: [], folders: [], limits: {} })
+export const config = signal({ skin: 'holo', crt: true, motion: true, sources: [], soundcloud: false, friends: [], blocked: [], rooms: [], folders: [], limits: {} })
 export const library = signal({ totals: { files: 0, bytes: 0 }, items: [] })
 export const scan = signal({ active: false })
 export const online = signal(false)
@@ -21,8 +21,10 @@ export const channel = signal('#lobby')
 export const browsing = signal(null) // { id, handle, items, loading, error }
 export const toasts = signal([])
 export const menu = signal(null) // { x, y, items }
-export const modal = signal(null) // 'torrent' | 'room' | 'friend' | 'intro'
-export const search = signal({ text: '', kind: 'any', tab: 'people', picked: false, id: null, asked: 0, hits: [], at: 0, archive: { loading: false, items: [], total: 0, error: null } })
+export const modal = signal(null) // 'torrent' | 'room' | 'friend' | 'source' | 'soundcloud' | 'intro'
+const blank = () => ({ id: null, picked: false, asked: 0, hits: [], at: 0, archive: { loading: false, items: [], total: 0, error: null }, web: { items: [], waiting: [], errors: [] }, cloud: { loading: false, items: [], error: null } })
+export const search = signal({ text: '', kind: 'any', tab: 'people', ...blank() })
+export const clearSearch = () => { search.value = { ...search.value, ...blank(), text: '' } }
 export const lastUpload = signal(null)
 export const myRoots = computed(() => new Set(library.value.items.map(i => i.root)))
 export const busy = computed(() => transfers.value.filter(t => ['active', 'queued', 'waiting'].includes(t.state)).length + torrents.value.filter(t => ['active', 'metadata', 'checking', 'starting'].includes(t.state)).length)
@@ -63,14 +65,24 @@ export async function runSearch (text = search.value.text) {
   sfx('search')
   browsing.value = null
   view.value = 'search'
-  const tab = peers.value.length ? 'people' : 'archive'
-  search.value = { ...search.value, text, id: null, picked: false, tab, asked: 0, hits: [], at: Date.now(), archive: { loading: true, items: [], total: 0, error: null } }
-  const at = search.value.at
-  window.gw.call('archive', { text }).then(
-    r => { if (search.value.at === at) search.value = { ...search.value, archive: { loading: false, error: null, ...r } } },
-    err => { if (search.value.at === at) search.value = { ...search.value, archive: { loading: false, items: [], total: 0, error: err.message } } }
-  )
-  const r = await call('search', { text, kind: search.value.kind })
+  const { kind, picked, tab: was } = search.value
+  const sources = config.value.sources.filter(s => s.on)
+  // Stay on a tab the user chose; otherwise open the one most likely to have something.
+  const tab = picked ? was : peers.value.length ? 'people' : sources.length ? 'web' : 'archive'
+  const at = Math.max(Date.now(), search.value.at + 1)
+  const cloud = config.value.soundcloud && ['any', 'audio'].includes(kind)
+  search.value = { ...search.value, ...blank(), text, tab, picked, at, archive: { loading: true, items: [], total: 0, error: null }, web: { items: [], waiting: sources.map(s => s.name), errors: [] }, cloud: { loading: cloud, items: [], error: null } }
+  // Each place answers in its own time, so results appear as they land.
+  const land = (key, fn) => { if (search.value.at === at) search.value = { ...search.value, [key]: fn(search.value[key]) } }
+  window.gw.call('archive', { text, kind }).then(r => land('archive', () => ({ loading: false, error: null, ...r })), err => land('archive', () => ({ loading: false, items: [], total: 0, error: err.message })))
+  if (cloud) window.gw.call('soundcloud', { text }).then(items => land('cloud', () => ({ loading: false, items, error: null })), err => land('cloud', () => ({ loading: false, items: [], error: err.message })))
+  for (const s of sources) {
+    const done = w => { const waiting = [...w.waiting]; waiting.splice(waiting.indexOf(s.name), 1); return { ...w, waiting } }
+    window.gw.call('torrentSearch', { id: s.id, text, kind }).then(
+      items => land('web', w => { const seen = new Set(w.items.map(i => i.hash).filter(Boolean)); return { ...done(w), items: [...w.items, ...items.filter(i => !seen.has(i.hash))] } }),
+      err => land('web', w => ({ ...done(w), errors: [...w.errors, err.message] })))
+  }
+  const r = await call('search', { text, kind })
   if (r && search.value.at === at) search.value = { ...search.value, id: r.id, asked: r.asked }
 }
 
@@ -96,6 +108,13 @@ export async function download (files) {
 }
 export async function addTorrent (source, name) {
   if (await call('addTorrent', source)) { sfx('grab'); toast(name ? `Downloading ${name}` : 'Torrent added'); return true }
+}
+export async function grab (r) {
+  if (await call('grab', r.id)) { sfx('grab'); toast(`Downloading ${r.title}`) }
+}
+export async function shareFiles (files, shared) {
+  await call('shareFiles', { roots: files.map(f => f.root), shared })
+  toast(files.length === 1 ? `${shared ? 'Sharing' : 'Stopped sharing'} ${files[0].name}` : `${shared ? 'Sharing' : 'Stopped sharing'} ${files.length} files`)
 }
 export async function openLink (link) {
   if (/^ghostwire:/i.test(link)) { if (await call('openLink', link)) { sfx('grab'); view.value = 'transfers'; return true } } else if (await addTorrent(link)) { view.value = 'transfers'; return true }

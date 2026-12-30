@@ -3,8 +3,9 @@ import { config, setting, call, library, info, me, toast, modal } from '../state
 import { Button, Switch } from '../parts.jsx'
 import { bytes, count } from '../format.js'
 import { sfx } from '../audio.js'
+import { SourceSettings } from '../sources.jsx'
 
-export const SKINS = [['blackice', 'Black Ice', 'Smoked shell, cold blue tube'], ['atomic', 'Atomic Purple', 'See-through, like ’98'], ['beige', 'Beige Box', 'Yellowed plastic, amber tube']]
+export const SKINS = [['holo', 'Holo', 'Ghost in the projector'], ['blackice', 'Black Ice', 'Smoked shell, cold blue tube'], ['atomic', 'Atomic Purple', 'See-through, like ’98'], ['beige', 'Beige Box', 'Yellowed plastic, amber tube']]
 
 export async function shareFolder () {
   const p = await window.gw.pick('folder')
@@ -31,6 +32,7 @@ export function SettingsView () {
           <div class="skins">{SKINS.map(([k, name, note]) => <button type="button" key={k} data-skin={k} aria-pressed={c.skin === k} onClick={() => { setting({ skin: k }); sfx('skin') }}><i /><b>{name}</b><small>{note}</small></button>)}</div>
           <Switch on={c.crt} label="Scanlines and glass" onChange={crt => setting({ crt })} />
           <Switch on={c.motion} label="Animation" hint="Turn off to save battery" onChange={motion => setting({ motion })} />
+          <Switch on={c.quotes !== false} label="Ghost quotes" hint="He has opinions about a free internet" onChange={quotes => setting({ quotes })} />
         </fieldset>
         <fieldset><legend>Sound</legend>
           <Switch on={c.sound} label="Interface sounds" onChange={sound => setting({ sound })} />
@@ -45,9 +47,12 @@ export function SettingsView () {
           <p>You share {count(library.value.totals.files, 'file')} ({bytes(library.value.totals.bytes)}). Anyone on Ghostwire can see and download them. Hidden files and shortcuts are never shared.</p>
           <div class="folder"><span title={c.downloadDir}><b>Downloads</b>{c.downloadDir}</span><Button onClick={async () => { const p = await window.gw.pick('folder'); if (p) call('setDownloadDir', p) }}>Change</Button></div>
           <Switch on={c.shareDownloads} label="Share what I download" hint="Keeps files alive for the next person" onChange={v => call('setShareDownloads', v)} />
+          <Switch on={c.seedAfter} label="Keep sharing torrents after they finish" hint="Turn off to stop each one as soon as it’s done" onChange={seedAfter => setting({ seedAfter })} />
+          <p>To keep one file to yourself, click Yes in the Library’s Shared column.</p>
           {c.folders.map(f => <div class="folder" key={f.path}><span title={f.path}><b>{f.shared ? 'Shared' : 'Only in my library'}</b>{f.path}</span><Button onClick={() => call('addFolder', { path: f.path, shared: !f.shared })}>{f.shared ? 'Stop sharing' : 'Share'}</Button><Button onClick={() => call('removeFolder', f.path)}>Remove</Button></div>)}
           <Button icon="folder" onClick={shareFolder}>Share a folder</Button>
         </fieldset>
+        <SourceSettings />
         <fieldset><legend>Speed</legend>
           <Limit label="Download limit" value={c.limits.down} onSave={down => limits({ down })} />
           <Limit label="Upload limit" value={c.limits.up} onSave={up => limits({ up })} />
@@ -59,7 +64,7 @@ export function SettingsView () {
           <Switch on={c.magnets} label="Open magnet links with Ghostwire" hint="Replaces your current torrent app for magnet links" onChange={magnets => setting({ magnets })} />
         </fieldset>
         <fieldset><legend>Privacy</legend>
-          <p>Connections to people are encrypted, but not anonymous: anyone you connect to, and anyone in a torrent swarm, can see your IP address. Free archive searches go to archive.org.</p>
+          <p>Connections to people are encrypted, but not anonymous: anyone you connect to, and anyone in a torrent swarm, can see your IP address. Searches also go to archive.org, and to any torrent sources and SoundCloud account you add.</p>
           {c.blocked.map(b => <div class="folder" key={b.key}><span><b>Blocked</b>{b.handle || b.key.slice(0, 12)}</span><Button onClick={() => call('unblock', b.key)}>Unblock</Button></div>)}
         </fieldset>
         <fieldset><legend>About</legend><p>Ghostwire {info.value.version}</p><Button onClick={() => { modal.value = 'intro' }}>Run the cracktro</Button></fieldset>

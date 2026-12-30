@@ -36,8 +36,8 @@ function Roster () {
         <div class="acts"><Button icon="plus" kind="hot" onClick={() => { modal.value = 'friend' }}>Add friend</Button><Button onClick={() => { window.gw.copy(me.value); toast('Your ID is copied. Send it to a friend.') }}>Copy my ID</Button></div>
       </header>
       <div class="people-grid">
-        <div class="map"><canvas ref={canvas} aria-hidden="true" /><div ref={labels} class="labels" /><p class="map-note">{list.length ? `${count(list.length, 'direct connection')}` : online.value ? 'Listening for others' : 'Connecting'}{rates.value.swarm > 0 && `, ${count(rates.value.swarm, 'torrent peer')}`}</p></div>
-        <div class="scroll roster">
+        <div class="map panel"><canvas ref={canvas} aria-hidden="true" /><div ref={labels} class="labels" /><p class="map-note">{list.length ? `${count(list.length, 'direct connection')}` : online.value ? 'Listening for others' : 'Connecting'}{rates.value.swarm > 0 && `, ${count(rates.value.swarm, 'torrent peer')}`}</p></div>
+        <div class="panel fill"><div class="scroll roster">
           {!rows.length && <Empty title="Just you so far">Copy your ID and send it to a friend. You’ll find each other from anywhere.</Empty>}
           {rows.map(p => (
             <article key={p.id} class={'person' + (p.on ? '' : ' off')} onContextMenu={e => openMenu(e, personMenu(p))}>
@@ -47,7 +47,7 @@ function Roster () {
               <Button icon="more" aria-label={`More actions for ${p.handle}`} onClick={e => openMenu(e, personMenu(p))} />
             </article>
           ))}
-        </div>
+        </div></div>
       </div>
     </section>
   )
@@ -68,13 +68,13 @@ function Browse ({ b }) {
   return (
     <section class="view">
       <header class="head"><Button onClick={() => { browsing.value = null }}>Back</Button><h1>{b.handle}’s files</h1><div class="acts"><Button onClick={() => openChannel(b.id)}>Message</Button></div></header>
-      <Table label={`${b.handle}'s files`} rows={b.items} cols={cols} rowKey={f => f.root + f.dir + f.name} initialSort={{ id: 'dir', dir: 1 }} onOpen={l => download(l.map(into))}
-        empty={b.loading ? <Empty title="Opening their share">Asking {b.handle} for a file list.</Empty> : b.error ? <Empty title="Couldn't get their files">{b.error}</Empty> : <Empty title="Nothing shared">{b.handle} isn't sharing any files right now.</Empty>}
+      <div class="panel fill"><Table label={`${b.handle}'s files`} rows={b.items} cols={cols} rowKey={f => f.root + f.dir + f.name} initialSort={{ id: 'dir', dir: 1 }} onOpen={l => download(l.map(into))}
+        empty={b.loading ? <Empty mood="search" title="Opening their share">Asking {b.handle} for a file list.</Empty> : b.error ? <Empty mood="lost" title="Couldn't get their files">{b.error}</Empty> : <Empty title="Nothing shared">{b.handle} isn't sharing any files right now.</Empty>}
         onMenu={l => [
           [l.length > 1 ? `Download ${l.length} files` : 'Download', () => download(l.map(into))],
           l.length === 1 && ['Download whole folder', () => download(b.items.filter(f => f.dir === l[0].dir).map(into))],
           l.length === 1 && ['Copy link', () => { window.gw.copy(fileLink(l[0])); toast('Link copied') }]]}
-        bar={(sel, all) => <><span>{count(all.length, 'file')}, {bytes(all.reduce((n, f) => n + f.size, 0))}</span><Button kind="hot" icon="down" quiet disabled={!sel.length} onClick={() => download(sel.map(into))}>{sel.length > 1 ? `Download ${sel.length}` : 'Download'}</Button></>} />
+        bar={(sel, all) => <><span>{count(all.length, 'file')}, {bytes(all.reduce((n, f) => n + f.size, 0))}</span><Button kind="hot" icon="down" quiet disabled={!sel.length} onClick={() => download(sel.map(into))}>{sel.length > 1 ? `Download ${sel.length}` : 'Download'}</Button></>} /></div>
     </section>
   )
 }

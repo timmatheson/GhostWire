@@ -20,9 +20,6 @@ jobs:
       - name: Open the Mac app (Apple Silicon)
         if: runner.os == 'macOS'
         run: node test/ui.mjs release/mac-arm64/Ghostwire.app/Contents/MacOS/Ghostwire --reopen
-      - name: Open the Mac app (Intel, under Rosetta)
-        if: runner.os == 'macOS'
-        run: node test/ui.mjs release/mac/Ghostwire.app/Contents/MacOS/Ghostwire --reopen
       - name: Open the Windows app
         if: runner.os == 'Windows'
         run: node test/ui.mjs release/win-unpacked/Ghostwire.exe --reopen
@@ -39,10 +36,26 @@ jobs:
             release/*.exe
             release/*.AppImage
             release/*.deb
+  # The Intel build is made on Apple Silicon, so try its installer on a real Intel Mac.
+  intel:
+    needs: build
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with: { name: ghostwire-macos-latest, path: in }
+      - run: |
+          hdiutil attach in/*-x64.dmg -nobrowse -mountpoint "$RUNNER_TEMP/dmg"
+          ditto "$RUNNER_TEMP/dmg/Ghostwire.app" "$RUNNER_TEMP/Ghostwire.app"
+          codesign --verify --deep --strict "$RUNNER_TEMP/Ghostwire.app"
+          node test/ui.mjs "$RUNNER_TEMP/Ghostwire.app/Contents/MacOS/Ghostwire" --reopen
   # Pushing a version tag drafts a release with the names the website links to. Publish it by hand.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, intel]
     runs-on: ubuntu-latest
     permissions:
       contents: write

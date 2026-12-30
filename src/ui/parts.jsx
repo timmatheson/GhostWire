@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import { Icon } from './icons.jsx'
 import { menu, toasts, modal } from './state.js'
 import { sfx } from './audio.js'
+import { Chamber, holo } from './ghost.jsx'
 
 export const Button = ({ kind = '', icon, children, onClick, quiet, ...rest }) => (
   <button type="button" class={'btn ' + kind + (children ? '' : ' square')} onClick={e => { if (!quiet) sfx('tap'); onClick?.(e) }} {...rest}>{icon && <Icon name={icon} />}{children && <span>{children}</span>}</button>
@@ -24,7 +25,7 @@ export const Switch = ({ on, onChange, label, hint }) => (
 /** Progress drawn as tape segments. */
 export const Meter = ({ value, state }) => <div class={'meter ' + (state || '')} role="progressbar" aria-valuenow={Math.round(value * 100)} aria-valuemin="0" aria-valuemax="100"><i style={{ width: `${Math.max(0, Math.min(1, value)) * 100}%` }} /></div>
 
-export const Empty = ({ title, children }) => <div class="empty"><h2>{title}</h2><p>{children}</p></div>
+export const Empty = ({ title, children, mood = 'idle' }) => <div class="empty">{holo.value && <Chamber small mood={mood} />}<h2>{title}</h2><div class="empty-text">{children}</div></div>
 
 export function openMenu (e, items) {
   e.preventDefault(); e.stopPropagation()
@@ -148,4 +149,4 @@ export function Table ({ rows, cols, rowKey, onOpen, onMenu, bar, empty, initial
     </div>
   )
 }
-export const NameCell = ({ f, main, sub }) => <span class="name"><Icon name={f.kind} /><span title={f.name}>{main}{sub && <em>{sub}</em>}</span></span>
+export const NameCell = ({ f, main, sub }) => <span class="name"><Icon name={f.kind} /><span title={f.name}>{main}{sub && <em class={sub.startsWith('Program') ? 'warn' : ''}>{sub}</em>}</span></span>

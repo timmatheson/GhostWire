@@ -1,5 +1,5 @@
 import { render } from 'preact'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 import * as S from './state.js'
 import { view, config, go, modal, online, rates, busy, unread, maximized, info, init, onReady, toast, openLink, call, browsing } from './state.js'
 import { sfx, measure, soundNames } from './audio.js'
@@ -8,7 +8,8 @@ import { Icon, Mark } from './icons.jsx'
 import { Button, MenuLayer, Toasts, Modal, Switch } from './parts.jsx'
 import { Deck } from './deck.jsx'
 import { Intro } from './intro.jsx'
-import { ghostScene } from './scene.js'
+import { Ghost } from './ghost.jsx'
+import { SourceModal, SoundCloudModal } from './sources.jsx'
 import { SearchView } from './views/search.jsx'
 import { TransfersView, pickTorrents } from './views/transfers.jsx'
 import { LibraryView } from './views/library.jsx'
@@ -53,27 +54,24 @@ function Keys () {
 
 const LINES = ['GHOSTWIRE DECK BIOS 1.0', 'MEMORY 640K OK (OUGHT TO BE ENOUGH)', 'LOADING IDENTITY KEY', 'SEARCHING FOR A MASTER SERVER... NONE FOUND. GOOD.', 'JACKING IN']
 function Boot ({ onDone }) {
-  const [n, setN] = useState(0); const canvas = useRef()
+  const [n, setN] = useState(0)
   useEffect(() => {
-    const stop = ghostScene(canvas.current, { motion: config.value.motion })
     sfx('boot')
     const step = config.value.motion ? 330 : 60
     const ts = LINES.map((_, i) => setTimeout(() => setN(i + 1), 250 + i * step)); ts.push(setTimeout(onDone, 700 + LINES.length * step))
     addEventListener('keydown', onDone)
-    return () => { ts.forEach(clearTimeout); removeEventListener('keydown', onDone); stop() }
+    return () => { ts.forEach(clearTimeout); removeEventListener('keydown', onDone) }
   }, [])
-  return <div class="boot" onClick={onDone}><canvas ref={canvas} /><pre>{LINES.slice(0, n).join('\n')}<i>█</i></pre></div>
+  return <div class="boot" onClick={onDone}><Ghost /><pre>{LINES.slice(0, n).join('\n')}<i>█</i></pre></div>
 }
 
 function Onboard () {
   const [handle, setHandle] = useState(''); const [folders, setFolders] = useState([]); const [share, setShare] = useState(true); const [err, setErr] = useState(''); const [wait, setWait] = useState(false)
-  const canvas = useRef()
-  useEffect(() => ghostScene(canvas.current, { motion: config.value.motion }), [])
   const add = async () => { const p = await window.gw.pick('folder'); if (!p || folders.includes(p)) return; const bad = await window.gw.call('checkFolder', p); setErr(bad || ''); if (!bad) setFolders([...folders, p]) }
   const submit = async e => { e.preventDefault(); setWait(true); sfx('peer'); try { await window.gw.call('onboard', { handle, folders, shareDownloads: share }) } catch (x) { setErr(x.message); setWait(false) } }
   return (
     <section class="view onboard">
-      <canvas ref={canvas} aria-hidden="true" />
+      <Ghost />
       <form onSubmit={submit}>
         <h1>Welcome to the wire</h1>
         <p>Ghostwire connects you straight to other people’s shared files. There’s no company or server in the middle.</p>
@@ -94,6 +92,8 @@ function Dialogs () {
   useEffect(() => { setA(''); setB('') }, [m])
   const done = fn => async e => { e.preventDefault(); if (await fn()) modal.value = null }
   if (m === 'intro') return <Intro />
+  if (m === 'source') return <SourceModal />
+  if (m === 'soundcloud') return <SoundCloudModal />
   if (m === 'torrent') return (
     <Modal title="Add torrent or link"><form onSubmit={done(() => openLink(a))}>
       <label class="field big"><span>Magnet, .torrent address, or ghostwire link</span><input autofocus value={a} placeholder="magnet:?xt=urn:btih:…" onInput={e => setA(e.currentTarget.value)} /></label>

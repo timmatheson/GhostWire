@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="en" data-skin="blackice">
+<html lang="en" data-skin="holo">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ghostwire: peer-to-peer file sharing in a cyberdeck</title>
-<meta name="description" content="Free, open source peer-to-peer file sharing and torrents for macOS, Windows and Linux. No central server, no accounts.">
+<meta name="description" content="Free, open source peer-to-peer file sharing and torrent search for macOS, Windows and Linux. No central server, no accounts.">
 <meta property="og:title" content="Ghostwire">
 <meta property="og:description" content="Peer-to-peer file sharing and torrents, in a cyberdeck. Free and open source.">
 <meta property="og:image" content="https://timmatheson.github.io/GhostWire/og.jpg">
@@ -19,6 +19,10 @@
   --substrate: #06130f; --trace: #2f7d68; --shell-a: #24282eb8; --shell-b: #101215ee; --edge: #ffffff24;
   --cap-a: #3d424b; --cap-b: #282c32; --cap-side: #121417; --cap-ink: #eef4f7; --case-ink: #d3dbe0;
   --screen: #071017; --screen-2: #0d1b25; --line: #1d3442; --p: #a5e8ff; --text: #d5eef8; --dim: #8fb0be; --hot: #ff4a62; --hot-ink: #23050a;
+}
+[data-skin=holo] {
+  --substrate: #020611; --edge: #54d6ff40; --cap-a: #0f59bf; --cap-b: #0f59bf; --cap-side: #0000; --cap-ink: #fff; --case-ink: #cfe6ff;
+  --screen: #030a1c; --screen-2: #072a6b; --line: #15468a; --p: #7fe3ff; --text: #e4f3ff; --dim: #a3c3e6; --hot: #ff3d5a; --hot-ink: #23050a;
 }
 [data-skin=atomic] {
   --substrate: #10281b; --trace: #c79a3b; --shell-a: #7a3fd69c; --shell-b: #3b1783d0; --edge: #e4cbff66;
@@ -68,6 +72,24 @@ h1 { font-size: clamp(33px, 5.6vw, 55px); text-shadow: 0 0 26px color-mix(in srg
 .shells { color: var(--case-ink); } .shells p { font-weight: 600; font-size: 15px; margin-bottom: 8px; }
 .shells .key > span { min-height: 40px; padding: 4px 14px; } .shells .key[aria-pressed=true] { box-shadow: 0 0 0 2px #0007, 0 0 16px var(--p); } .shells .key[aria-pressed=true] > span { background: var(--p); color: var(--screen); }
 
+/* The Holo skin has no case: panels of light around a projector */
+#holo, .stage { display: none; }
+[data-skin=holo] #ghost { display: none; }
+[data-skin=holo] #holo { display: block; left: 0; width: 100%; height: 100%; }
+[data-skin=holo] .stage { display: block; position: absolute; right: 0; top: 0; width: 50%; height: 100%; }
+[data-skin=holo] .case { background: linear-gradient(#4696ff12 1px, #0000 1px) 0 0 / 40px 40px, linear-gradient(90deg, #4696ff12 1px, #0000 1px) 0 0 / 40px 40px, radial-gradient(70% 80% at 62% 42%, #072a6b, #041437 45%, #020611); box-shadow: 0 1px 0 #15468a; }
+[data-skin=holo] .case::before, [data-skin=holo] .case::after, [data-skin=holo] .tube::after { display: none; }
+[data-skin=holo] .vents { visibility: hidden; }
+[data-skin=holo] .bezel { padding: 0; background: none; box-shadow: none; }
+[data-skin=holo] .tube { min-height: 540px; padding-inline: 0; border-radius: 0; background: none; }
+[data-skin=holo] .pitch { isolation: isolate; max-width: 470px; padding: 30px 32px 32px; background: linear-gradient(135deg, #c9f2ff 0 44px, #0000 44px), linear-gradient(-45deg, #c9f2ff 0 44px, #0000 44px), #2b86cc; clip-path: polygon(22px 0, 100% 0, 100% calc(100% - 22px), calc(100% - 22px) 100%, 0 100%, 0 22px); }
+[data-skin=holo] .pitch::before { content: ''; position: absolute; inset: 2px; z-index: -1; background: linear-gradient(#083a86, #041a44 50%, #072f70); clip-path: polygon(21px 0, 100% 0, 100% calc(100% - 21px), calc(100% - 21px) 100%, 0 100%, 0 21px); }
+[data-skin=holo] :is(h1, h2) { color: #fff; text-shadow: 0 0 18px #1f7bff; } [data-skin=holo] h1 { font-size: clamp(33px, 4.6vw, 48px); }
+[data-skin=holo] .key { padding: 0; box-shadow: none; background: none; border-radius: 0; }
+[data-skin=holo] .key > span { border-radius: 0; box-shadow: none; clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px); }
+[data-skin=holo] .key:is(:active, [aria-pressed=true]) > span { transform: none; } [data-skin=holo] .key:is(.main, [aria-pressed=true]) > span { background: #c9f2ff; color: #03173d; } [data-skin=holo] .key:hover > span { background: #54d6ff; color: #03173d; filter: none; }
+[data-skin=holo] .shot { border-radius: 0; }
+
 /* Below the device */
 main section { padding: 84px 0 0; }
 .shot { display: block; width: 100%; height: auto; border-radius: 10px; box-shadow: 0 24px 70px #000b, 0 0 0 1px var(--line); }
@@ -81,7 +103,8 @@ main section { padding: 84px 0 0; }
 code { font: 15px Departure, monospace; color: var(--p); overflow-wrap: anywhere; }
 footer { margin-top: 90px; padding: 26px 0 40px; border-top: 1px solid var(--line); color: var(--dim); } footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 28px; }
 @media (max-width: 820px) {
-  .tube { align-items: end; padding-top: 290px; } .tube canvas { width: 100%; height: 300px; }
+  .tube, [data-skin=holo] .tube { align-items: end; padding-top: 290px; } .tube canvas { width: 100%; height: 300px; }
+  [data-skin=holo] .tube { padding-top: 330px; padding-bottom: 8px; } [data-skin=holo] .stage { width: 100%; height: 320px; }
   .split, .split.flip, .two { grid-template-columns: minmax(0, 1fr); gap: 24px; } .split.flip > :first-child { order: 0; }
   .vents { visibility: hidden; } main section { padding-top: 60px; } h2 { font-size: 22px; }
   .dl tr { display: grid; padding: 12px 0; border-top: 1px solid var(--line); } .dl th, .dl td { border: 0; padding: 2px 0; width: auto; }
@@ -97,10 +120,10 @@ footer { margin-top: 90px; padding: 26px 0 40px; border-top: 1px solid var(--lin
     <a href="https://github.com/timmatheson/GhostWire">Source on GitHub</a>
   </div>
   <div class="bezel"><div class="tube">
-    <canvas id="ghost" aria-hidden="true"></canvas>
-    <div class="pitch">
+    <canvas id="ghost" aria-hidden="true"></canvas><canvas id="holo" aria-hidden="true"></canvas><div class="stage" data-stage></div>
+    <div class="pitch" data-plug="busy" data-speed="0.3">
       <h1>Own your music again</h1>
-      <p>Ghostwire is peer-to-peer file sharing and torrents, built into a cyberdeck. Search what other people share, keep the files, and play them on a tape deck. There’s no central server and no account.</p>
+      <p>Ghostwire is peer-to-peer file sharing and torrents, run by a ghost with a wire. Search what other people share, keep the files, and play them on a tape deck. There’s no central server and no account.</p>
     </div>
   </div></div>
   <div class="panel">
@@ -108,7 +131,8 @@ footer { margin-top: 90px; padding: 26px 0 40px; border-top: 1px solid var(--lin
       <a class="key main" href="#download"><span>Download Ghostwire<small>Free for macOS, Windows and Linux</small></span></a>
     </div>
     <div class="shells" role="group" aria-label="Choose a shell"><p>Pick a shell</p><div class="keys">
-      <button class="key" type="button" data-set="blackice" aria-pressed="true"><span>Black Ice</span></button>
+      <button class="key" type="button" data-set="holo" aria-pressed="true"><span>Holo</span></button>
+      <button class="key" type="button" data-set="blackice" aria-pressed="false"><span>Black Ice</span></button>
       <button class="key" type="button" data-set="atomic" aria-pressed="false"><span>Atomic Purple</span></button>
       <button class="key" type="button" data-set="beige" aria-pressed="false"><span>Beige Box</span></button>
     </div></div>
@@ -116,21 +140,31 @@ footer { margin-top: 90px; padding: 26px 0 40px; border-top: 1px solid var(--lin
 </div></header>
 
 <main class="wrap">
-  <section><img class="shot" id="hero" src="screenshots/home.webp" width="1600" height="977" alt="The Ghostwire app"></section>
+  <section><img class="shot" id="hero" src="screenshots/home.webp" width="1600" height="979" alt="Ghostwire’s home screen: a hologram ghost in headphones, wired into the people online"></section>
 
   <section class="split">
     <div><h2>Find people, not feeds</h2><p>Your search goes straight to other people’s shared folders. Browse a whole shelf, say hello in a room, or start a private one with a key.</p><p>Files arrive from several people at once, resume if you drop off, and every chunk is checked before it’s kept.</p></div>
-    <img class="shot" src="screenshots/people.webp" width="1600" height="977" loading="lazy" alt="The People view, with a live 3D map of connections">
+    <img class="shot" src="screenshots/people.webp" width="1600" height="979" loading="lazy" alt="The People view, with a live 3D map of connections">
   </section>
 
   <section class="split flip">
-    <div><h2>Put the tape in</h2><p>Your library plays on a cassette whose reels wind as the song does, next to a live spectrum display. The key clicks, boot chirps and tape clunks are all synthesized as you go.</p></div>
-    <img class="shot" src="screenshots/library.webp" width="1600" height="977" loading="lazy" alt="The library, with a cassette playing">
+    <div><h2>One search, every source</h2><p>Add the torrent sources you want, and each search checks them all alongside the people online. Ghostwire works with Torznab feeds, including the free apps Jackett and Prowlarr. It comes with none built in, so the list is yours.</p><p>You can search SoundCloud too, with your own API key. Tracks open on SoundCloud’s site.</p></div>
+    <img class="shot" src="screenshots/torrents.webp" width="1600" height="979" loading="lazy" alt="Torrent search results from a source the user added">
   </section>
 
   <section class="split">
-    <div><h2>Never an empty shelf</h2><p>Ghostwire also searches netlabel albums and live shows on the Internet Archive, all free to download. So there’s plenty to hear even when nobody else is around.</p><p>Magnet links and .torrent files work too. And if you click the logo, you get this.</p></div>
-    <img class="shot" src="screenshots/cracktro.webp" width="1600" height="933" loading="lazy" alt="A retro cracktro with copper bars and a sine-wave text scroller">
+    <div><h2>You decide what goes out</h2><p>Share a folder, then hold back any single file in it. Choose whether your downloads are shared, and whether torrents keep uploading once they finish.</p><p>When something is moving, the ghost’s wire plugs into it, so you can see it at a glance.</p></div>
+    <img class="shot" src="screenshots/transfers.webp" width="1600" height="979" loading="lazy" alt="The Transfers view, with the ghost’s wire plugged into a torrent">
+  </section>
+
+  <section class="split flip">
+    <div><h2>Put the tape in</h2><p>Your library plays on a cassette whose reels wind as the song does, next to a live spectrum display. The ghost puts his headphones on. The key clicks, boot chirps and tape clunks are all synthesized as you go.</p></div>
+    <img class="shot" src="screenshots/library.webp" width="1600" height="979" loading="lazy" alt="The library, with a cassette playing">
+  </section>
+
+  <section class="split">
+    <div><h2>Never an empty shelf</h2><p>Ghostwire also searches free collections on the Internet Archive: netlabel albums, live shows, classic films, books, images and software. So there’s plenty to find even when nobody else is around.</p><p>Magnet links and .torrent files work too. And if you click the logo, you get this.</p></div>
+    <img class="shot" src="screenshots/cracktro.webp" width="1600" height="934" loading="lazy" alt="A retro cracktro with copper bars and a sine-wave text scroller">
   </section>
 
   <section id="download">
@@ -146,11 +180,11 @@ footer { margin-top: 90px; padding: 26px 0 40px; border-top: 1px solid var(--lin
 
   <section class="two">
     <div><h2>Opening it the first time</h2><p>These builds aren’t signed with a paid certificate, so your system will warn you.</p><p><strong>Mac:</strong> try to open Ghostwire once, then go to System Settings, Privacy &amp; Security, and choose Open Anyway.</p><p><strong>Windows:</strong> choose More info, then Run anyway.</p><p>If you’d rather not trust a download, <a href="https://github.com/timmatheson/GhostWire#run-from-source">build it from source</a>, or compare it with the <a href="https://github.com/timmatheson/GhostWire/releases/latest/download/SHA256SUMS.txt">checksums</a>.</p></div>
-    <div><h2>Before you jack in</h2><p>Connections are encrypted but not anonymous. People you connect to, and anyone in a torrent swarm, can see your IP address.</p><p>Only share files you have the right to share, and support the artists you love.</p><p>This is version 1. It’s had the most use on Intel Macs, so if something breaks on yours, <a href="https://github.com/timmatheson/GhostWire/issues">tell us about it</a>.</p></div>
+    <div><h2>Before you jack in</h2><p>Connections are encrypted but not anonymous. People you connect to, and anyone in a torrent swarm, can see your IP address.</p><p>Only share files you have the right to share, and support the artists you love.</p><p>Ghostwire is young. It’s had the most use on Intel Macs, so if something breaks on yours, <a href="https://github.com/timmatheson/GhostWire/issues">tell us about it</a>.</p></div>
   </section>
 </main>
 
 <footer><div class="wrap"><span>Free and open source under the MIT license.</span><a href="https://github.com/timmatheson/GhostWire">GitHub</a><a href="https://github.com/timmatheson/GhostWire/releases">All releases</a></div></footer>
-<script src="site.js"></script>
+<script type="module" src="site.js"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 // Drives the real app with Playwright against two throwaway peers on a private local DHT.
-// Usage: npm run test:ui [-- path/to/packaged/binary]
+// Usage: npm run test:ui [-- path/to/packaged/binary] [--walk | --reopen]   (no flag runs both)
 import { _electron } from 'playwright-core'
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
@@ -7,17 +7,28 @@ import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { execFileSync } from 'node:child_process'
+import http from 'node:http'
 import createTestnet from 'hyperdht/testnet.js'
 import { Engine } from '../src/engine/engine.js'
 
 const require = createRequire(import.meta.url)
-const bin = process.argv[2]
+const flags = process.argv.slice(2).filter(a => a.startsWith('--')); const bin = process.argv.slice(2).find(a => !a.startsWith('--'))
+const walk = !flags.includes('--reopen'); const reopen = !flags.includes('--walk')
 const shots = path.resolve('test-output'); await fs.mkdir(shots, { recursive: true })
 const base = await fs.mkdtemp(path.join(os.tmpdir(), 'gw-ui-'))
 const step = async (name, fn) => { const t = Date.now(); await fn(); console.log(`✔ ${name} (${Date.now() - t}ms)`) }
 const TORRENT = { dht: false, lsd: false, natUpnp: false, natPmp: false, tracker: false }
 
+const HASH = 'c12fe1c06bba254a9dc9f519b335aa7c1367a88a'
+const attr = o => Object.entries(o).map(([k, v]) => `<torznab:attr name="${k}" value="${v}"/>`).join('')
+const indexer = http.createServer((req, res) => {
+  const u = new URL(req.url, 'http://x')
+  if (u.searchParams.get('apikey') !== 'k3y') return res.end('<error code="100" description="Invalid API Key"/>')
+  res.end(u.searchParams.get('t') === 'caps' ? '<caps></caps>' : '<rss><channel>' + [['debian-13.2.0-amd64-netinst.iso', 4000, 700e6, 812], ['Night of the Living Dead (1968) 1080p', 2000, 4.1e9, 230], ['Nine Inch Nails - Ghosts I-IV (CC BY-NC-SA) FLAC', 3000, 1.2e9, 96], ['Big Buck Bunny 4K', 2000, 640e6, 71]].map(([t, c, n, s], i) => `<item><title>${t}</title><link>magnet:?xt=urn:btih:${HASH.slice(0, -1)}${i}</link><pubDate>${new Date(Date.now() - i * 9e9).toUTCString()}</pubDate>${attr({ category: c, size: n, seeders: s, peers: s + 9 })}</item>`).join('') + '</channel></rss>')
+}).listen(0, '127.0.0.1')
 const testnet = await createTestnet(3)
+let failed; let env
+if (walk) {
 const SONGS = [['Nightline', 'Static Bloom', 'Low Orbit', 220], ['Nightline', 'Copper Rain', 'Low Orbit', 165], ['Vela Sato', 'Dial Tone Heart', 'Soft Carrier', 277], ['Vela Sato', 'Handshake', 'Soft Carrier', 330], ['The Parity Bits', 'Checksum Love', 'Even / Odd', 196]]
 async function peer (name, songs, status) {
   const dl = path.join(base, name, 'Music')
@@ -32,7 +43,7 @@ async function peer (name, songs, status) {
 }
 const [ana, kit] = await Promise.all([peer('crashtest', SONGS.slice(0, 4), 'digitizing the tape shelf'), peer('zerocool99', SONGS.slice(1), 'seeding all night')])
 
-const env = { ...process.env, GHOSTWIRE_DATA: path.join(base, 'me'), GHOSTWIRE_DOWNLOADS: path.join(base, 'dl'), GHOSTWIRE_BOOTSTRAP: JSON.stringify(testnet.bootstrap), GHOSTWIRE_BACKGROUND: '1' }
+env = { ...process.env, GHOSTWIRE_DATA: path.join(base, 'me'), GHOSTWIRE_DOWNLOADS: path.join(base, 'dl'), GHOSTWIRE_BOOTSTRAP: JSON.stringify(testnet.bootstrap), GHOSTWIRE_BACKGROUND: '1' }
 delete env.ELECTRON_RUN_AS_NODE
 const app = await _electron.launch(bin ? { executablePath: bin, env } : { executablePath: require('electron'), args: ['.'], env })
 const page = await app.firstWindow()
@@ -40,15 +51,21 @@ page.setDefaultTimeout(12000)
 const errors = []
 page.on('pageerror', e => errors.push(e.message))
 page.on('console', m => { if (m.type() === 'error' && !/archive\.org|ERR_|Failed to load resource/.test(m.text())) errors.push(m.text()) })
-const shot = name => page.screenshot({ path: path.join(shots, name + '.png') })
+// CLEAN_SHOTS=1 leaves the pop-up notices out, for pictures in the README and on the website.
+const shot = name => page.screenshot({ path: path.join(shots, name + '.png'), style: process.env.CLEAN_SHOTS ? '.toasts { visibility: hidden }' : '' })
 const nav = name => page.locator('.keypad .cap', { hasText: name }).click()
-let failed
 try {
   await step('boot screen', async () => { await page.locator('.boot pre').waitFor(); await page.waitForTimeout(900); await shot('01-boot') })
   await step('nothing connects before setup', async () => { await page.locator('.onboard h1').waitFor(); await page.waitForTimeout(500); assert.equal(ana.net.peers.has(await page.evaluate(() => window.__gw.state.me.value)), false); await shot('02-setup') })
   await step('setup and connect', async () => {
     await page.fill('.onboard input[maxlength="24"]', 'acidburn'); await page.click('text=Jack in')
     await page.waitForFunction(() => window.__gw.state.peers.value.length === 2); await page.waitForTimeout(700); await shot('03-home')
+    await page.locator('.says q').waitFor(); await page.waitForTimeout(300); await shot('03b-quote')
+    const cut = await page.evaluate(() => [...document.querySelectorAll('.panel, .deck, .deck .legend, .panel .btn, .says')].filter(e => { const r = e.getBoundingClientRect(); const p = (e.parentElement.closest('.panel, .deck, .case')).getBoundingClientRect(); return r.right > p.right + 1 || r.bottom > p.bottom + 1 }).map(e => e.className)); assert.deepEqual(cut, [], 'nothing is cut off')
+    for (let i = 0; i < 14; i++) {
+      const over = await page.evaluate(() => { const a = document.querySelector('.says'); const r = a.getBoundingClientRect(); const p = document.querySelector('.prompt').getBoundingClientRect(); return r.bottom > p.top && r.right > p.left ? a.textContent : '' }); assert.equal(over, '', 'quote clear of the search bar')
+      await page.click('.says')
+    }
   })
   await step('search merges sources', async () => {
     await page.fill('#q', 'nightline'); await page.press('#q', 'Enter')
@@ -59,6 +76,23 @@ try {
     await page.locator('.tr:not(.th)').first().click(); await page.locator('.table').press('ControlOrMeta+a'); await page.locator('.bar .btn.hot').click()
     await page.waitForFunction(() => window.__gw.state.transfers.value.filter(t => t.state === 'done').length === 5)
     await nav('Transfers'); await page.waitForTimeout(300); await shot('05-transfers')
+  })
+  await step('add a torrent source, search it, download', async () => {
+    await nav('Search'); await page.locator('.tabs button', { hasText: 'Torrents' }).click(); await shot('05b-no-sources')
+    await page.click('text=Add a torrent source'); await page.fill('dialog input >> nth=0', `http://127.0.0.1:${indexer.address().port}/api`)
+    await page.click('dialog button[type=submit]'); await page.locator('dialog .err', { hasText: 'Invalid API Key' }).waitFor()
+    await page.fill('dialog input >> nth=1', 'k3y'); await page.fill('dialog input >> nth=2', 'My indexers'); await shot('05c-add-source'); await page.click('dialog button[type=submit]')
+    await page.locator('dialog').waitFor({ state: 'detached' })
+    await page.fill('#q', 'free films'); await page.press('#q', 'Enter'); await page.locator('.tr:not(.th)').nth(3).waitFor(); await page.waitForTimeout(200); await shot('05d-torrents')
+    await page.locator('.tr:not(.th) .btn').first().click(); await page.waitForFunction(() => window.__gw.state.torrents.value.length === 1)
+    await page.locator('.tabs button', { hasText: 'SoundCloud' }).click(); await page.locator('.empty', { hasText: 'Connect' }).waitFor(); await shot('05e-soundcloud')
+    await nav('Transfers'); await page.waitForTimeout(600); await shot('05f-transfers-wire')
+    await nav('Search'); await page.click('text=Clear'); await page.waitForTimeout(600); await shot('05g-home-busy')
+    await page.evaluate(() => window.gw.call('torrent', { hash: window.__gw.state.torrents.value[0].hash, act: 'remove' }))
+  })
+  await step('stop sharing one file', async () => {
+    await nav('Library'); const cell = page.locator('.tr:not(.th) .link').first(); await cell.click(); await page.locator('.tr:not(.th) .link', { hasText: 'No' }).waitFor()
+    await page.waitForFunction(() => window.__gw.state.library.value.totals.files === 4); await page.locator('.tr:not(.th) .link', { hasText: 'No' }).click(); await page.waitForFunction(() => window.__gw.state.library.value.totals.files === 5)
   })
   await step('library plays a track with sound', async () => {
     await nav('Library'); await page.locator('.tr:not(.th)').nth(4).waitFor()
@@ -78,9 +112,11 @@ try {
     assert.ok(ana.logs.data.rooms['#lobby'].some(m => m.text.includes('<b>both</b>')))
   })
   await step('skins and settings', async () => {
-    await nav('Settings'); await page.locator('.skins button').nth(1).click(); await page.waitForTimeout(300); await shot('10-atomic-settings')
-    await page.locator('.skins button').nth(2).click(); await nav('Library'); await page.waitForTimeout(300); await shot('11-beige-library')
-    await nav('Settings'); await page.locator('.skins button').nth(1).click(); await nav('Search'); await page.click('text=Clear'); await page.waitForTimeout(600); await shot('12-atomic-home')
+    await nav('Settings'); await shot('10-holo-settings'); await page.locator('.skins button').nth(2).click(); await page.waitForTimeout(300); await shot('10-atomic-settings')
+    await page.locator('.skins button').nth(3).click(); await nav('Library'); await page.waitForTimeout(300); await shot('11-beige-library')
+    await nav('Settings'); await page.locator('.skins button').nth(1).click(); await nav('Search'); await page.waitForTimeout(600); await shot('12-blackice-home'); await nav('Settings'); await page.locator('.skins button').nth(0).click(); await nav('Search')
+    await page.locator('.says').waitFor({ timeout: 25000 }); for (let i = 0; i < 14 && !(await page.locator('.says').textContent()).includes('Marcus'); i++) await page.click('.says')
+    await page.waitForTimeout(400); await shot('15-home-playing')
   })
   await step('small window', async () => {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(980, 640)); await page.waitForTimeout(400); await shot('13-small')
@@ -96,19 +132,29 @@ try {
   assert.deepEqual(errors, [])
 } catch (err) { failed = err; await shot('failure').catch(() => {}); console.error('✖', err.message, errors) }
 await step('clean quit', async () => { await app.close() })
-if (!failed) {
+await Promise.all([ana.stop(), kit.stop()])
+}
+if (!failed && reopen) {
+  if (!walk) {
+    env = { ...process.env, GHOSTWIRE_DATA: path.join(base, 'me'), GHOSTWIRE_DOWNLOADS: path.join(base, 'dl'), GHOSTWIRE_BOOTSTRAP: JSON.stringify(testnet.bootstrap), GHOSTWIRE_BACKGROUND: '1' }
+    delete env.ELECTRON_RUN_AS_NODE
+    // A profile left behind by 1.0, before the new look and its settings existed.
+    await fs.mkdir(path.join(base, 'me', 'engine'), { recursive: true }); await fs.writeFile(path.join(base, 'me', 'engine', 'config.json'), JSON.stringify({ handle: 'acidburn', onboarded: true, downloadDir: path.join(base, 'dl'), shareDownloads: true, skin: 'blackice' }))
+  }
   try {
     await step('opens again for a returning user, five times', async () => {
       for (let i = 0; i < 5; i++) {
         const next = await _electron.launch(bin ? { executablePath: bin, env } : { executablePath: require('electron'), args: ['.'], env })
         const w = await next.firstWindow({ timeout: 10000 })
         await w.locator('.keypad .cap').first().waitFor({ timeout: 10000 })
+        assert.equal(await w.evaluate(() => document.documentElement.dataset.skin), 'holo')
         assert.equal(await next.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter(x => x.isVisible()).length), 1)
         await next.close()
       }
     })
   } catch (err) { failed = err; console.error('✖ reopen:', err.message.split('\n')[0]) }
 }
-await Promise.all([ana.stop(), kit.stop()]); await testnet.destroy(); await fs.rm(base, { recursive: true, force: true })
+indexer.close(); indexer.closeAllConnections()
+await testnet.destroy(); await fs.rm(base, { recursive: true, force: true })
 console.log(failed ? 'UI TEST FAILED' : 'UI TEST PASSED')
 process.exit(failed ? 1 : 0)

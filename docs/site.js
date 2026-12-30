@@ -1,7 +1,9 @@
+import { chamber } from './holo.js'
 const root = document.documentElement
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches
 const HERO = {
-  blackice: ['screenshots/home.webp', 'Ghostwire in the Black Ice shell'],
+  holo: ['screenshots/home.webp', document.getElementById('hero').alt],
+  blackice: ['screenshots/black-ice.webp', 'Ghostwire in the Black Ice shell'],
   atomic: ['screenshots/atomic-purple.webp', 'Ghostwire in the Atomic Purple shell'],
   beige: ['screenshots/beige-box.webp', 'Ghostwire in the Beige Box shell']
 }
@@ -37,6 +39,13 @@ if (picks.length) {
 }
 
 // The wire ghost, projected by hand onto a 2D canvas.
+const pitch = document.querySelector('.pitch'); const narrow = matchMedia('(max-width: 820px)')
+// Side by side, his wire plugs into the pitch. Stacked, there's no room for it.
+const plug = () => { if (narrow.matches) delete pitch.dataset.plug; else pitch.dataset.plug = 'busy' }
+plug(); narrow.addEventListener('change', plug)
+chamber(document.getElementById('holo'), { motion: !still, state: () => ({ mood: 'idle' }) })
+
+// The older shells keep their own ghost.
 const cv = document.getElementById('ghost'); const g = cv.getContext('2d')
 const COLS = 40; const ROWS = 22; const TAU = Math.PI * 2
 let look = 0; let turn = 0
@@ -53,6 +62,7 @@ function point (r, a, t) {
 }
 function draw (ms) {
   const t = ms / 1000; const dpr = Math.min(2, devicePixelRatio); const w = cv.clientWidth; const h = cv.clientHeight
+  if (!w) return
   if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr) }
   g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h)
   turn += (look + Math.sin(t * 0.5) * 0.25 - turn) * 0.08

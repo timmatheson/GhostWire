@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld('gw', {
   web: url => invoke('web', url),
   info: () => invoke('info'),
   links: () => invoke('links'),
+  updates: act => invoke('updates', act),
+  works: () => invoke('works'),
   window: act => invoke('window', act),
   pathOf: file => webUtils.getPathForFile(file),
   onPush: fn => { ipcRenderer.on('push', (_e, name, data) => fn(name, data)) }

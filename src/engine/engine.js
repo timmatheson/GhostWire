@@ -10,13 +10,14 @@ import { Library } from './library.js'
 import { Network } from './p2p.js'
 import { Transfers } from './transfers.js'
 import { Party } from './party.js'
+import { Pictures } from './pictures.js'
 import { Torrents } from './torrents.js'
 import { searchArchive } from './archive.js'
 import { Torznab, parseSource } from './torznab.js'
 import { SoundCloud } from './soundcloud.js'
 
 const LOBBY = '#lobby'
-const SETTINGS = ['skin', 'sound', 'volume', 'crt', 'motion', 'player', 'closeToTray', 'magnets', 'notify', 'seedAfter', 'quotes']
+const SETTINGS = ['skin', 'sound', 'volume', 'crt', 'motion', 'player', 'closeToTray', 'magnets', 'notify', 'seedAfter', 'quotes', 'updates']
 
 /** Everything behind the UI. Runs in its own process and never touches the DOM or Electron. */
 export class Engine extends EventEmitter {
@@ -30,7 +31,7 @@ export class Engine extends EventEmitter {
       handle: '', status: '', onboarded: false, downloadDir: defaultDownloads, shareDownloads: true,
       folders: [], friends: [], blocked: [], rooms: [], limits: { down: 0, up: 0 },
       sources: [], soundcloud: {}, hidden: [], seedAfter: true, quotes: true, look: 1,
-      skin: 'holo', sound: true, volume: 0.5, crt: true, motion: true, player: {}, closeToTray: false, magnets: false, notify: true,
+      skin: 'holo', sound: true, volume: 0.5, crt: true, motion: true, player: {}, closeToTray: false, magnets: false, notify: true, updates: true,
       stats: { up: 0, down: 0 }
     })
     this.config = this.store.data
@@ -42,6 +43,7 @@ export class Engine extends EventEmitter {
     this.id = this.keyPair.publicKey.toString('hex')
     this.session = { up: 0, down: 0 }
     this.logs = new JsonStore(path.join(dir, 'chat.json'), { rooms: {}, dms: {} })
+    this.pictures = new Pictures({ dir, logs: this.logs.data, onHave: root => this.emit('push', 'picture', root) })
     this.hidden = new Set(this.config.hidden)
     this.library = new Library({ dir, getFolders: () => [{ path: this.config.downloadDir, shared: this.config.shareDownloads }, ...this.config.folders], getHidden: () => this.hidden })
     this.library.on('change', () => { this.emit('push', 'library', this.libraryInfo()); this.net?.announce() })
@@ -58,6 +60,7 @@ export class Engine extends EventEmitter {
     const onBytes = (dir, n) => { this.session[dir] += n; this.config.stats[dir] += n; this.store.save(5000) }
     this.netConfig = { blocked: this.config.blocked, friends: this.config.friends, uploadLimit: this.config.limits.up }
     this.net = new Network({ library: this.library, keyPair: this.keyPair, config: this.netConfig, bootstrap: this.bootstrap, onBytes, profile: () => ({ handle: this.config.handle, status: this.config.status }) })
+    this.net.pictures = this.pictures; this.pictures.net = this.net
     this.transfers = new Transfers({ dir: this.dir, network: this.net, downloadDir: () => this.config.downloadDir, downloadLimit: this.config.limits.down })
     this.torrents = new Torrents({ dir: this.dir, downloadDir: () => this.config.downloadDir, limits: this.config.limits, seedAfter: () => this.config.seedAfter, onBytes, clientOpts: this.torrentOpts })
 
@@ -66,8 +69,16 @@ export class Engine extends EventEmitter {
 
     this.net.on('results', r => this.emit('push', 'results', r))
     this.net.on('peers', () => this._soon('peers', () => this.net.list()))
-    this.net.on('room', m => this._log('rooms', m.room, m))
-    this.net.on('dm', m => this._log('dms', m.with, m))
+    this.net.on('room', m => { this._log('rooms', m.room, m); this._autoPicture(m) })
+    this.net.on('dm', m => { this._log('dms', m.with, m); this._autoPicture(m) })
+    this.net.on('room-extras', m => {
+      const old = this.logs.data.rooms[m.room]?.find(x => x.id === m.id)
+      if (!old) return
+      Object.assign(old, m)
+      this.logs.save(1500)
+      this.emit('push', 'edit', m)
+      this._autoPicture(m)
+    })
     this.net.on('upload', u => this.emit('push', 'upload', u))
     this.transfers.on('change', () => this._soon('transfers', () => this.transfers.list()))
     this.transfers.on('done', t => { this.library.rescan(); this.emit('push', 'done', { name: t.name, source: 'peer' }) })
@@ -114,6 +125,15 @@ export class Engine extends EventEmitter {
     this.emit('push', kind === 'rooms' ? 'room' : 'dm', m)
   }
 
+  /** Pictures load by themselves from friends and in rooms with a key. Elsewhere, strangers choose what you'd see, so you choose first. */
+  _autoPicture (m) {
+    if (!m.img) return
+    if (this.config.friends.some(f => f.key === m.from) || this.config.rooms.some(r => r.name === m.room && r.secret)) this.pictures.get(m.img, m.from).catch(() => {})
+  }
+
+  /** Save the picture before the message goes out, so it is there when people ask for it. */
+  async _extras ({ re, at, picture }) { return { re, at, img: picture ? await this.pictures.add(picture) : undefined } }
+
   libraryInfo () {
     return {
       totals: this.library.totals(),
@@ -134,7 +154,7 @@ export class Engine extends EventEmitter {
 
   /** Methods the UI may call. */
   api = {
-    boot: () => ({ id: this.id, config: this.publicConfig(), library: this.libraryInfo(), scan: this.library.scan, chat: this.logs.data, party: this.party?.view() || null, tick: this.torrents ? this.tick() : null }),
+    boot: () => ({ id: this.id, config: this.publicConfig(), library: this.libraryInfo(), scan: this.library.scan, chat: this.logs.data, pictures: [...this.pictures.have.keys()], party: this.party?.view() || null, tick: this.torrents ? this.tick() : null }),
 
     onboard: async ({ handle, folders = [], shareDownloads }) => {
       this.config.handle = cleanText(handle, 24).trim() || 'ghost' + crypto.randomInt(1000, 9999)
@@ -226,8 +246,16 @@ export class Engine extends EventEmitter {
     torrentDetail: hash => this._net() && this.torrents.detail(hash),
     torrentFiles: ({ hash, skip }) => { this._net(); return this.torrents.selectFiles(hash, skip) },
 
-    say: ({ room, text }) => { const m = this._net().say(room, text); if (m) this._log('rooms', room, m) },
-    dm: ({ id, text }) => { const m = this._net().dm(id, text); if (m) this._log('dms', id, m) },
+    say: async ({ room, text, ...more }) => { const m = this._net().say(room, text, await this._extras(more)); if (m) this._log('rooms', room, m) },
+    dm: async ({ id, text, ...more }) => { const m = this._net().dm(id, text, await this._extras(more)); if (m) this._log('dms', id, m) },
+    /** Only pictures from messages we have can be fetched, and only from whoever sent them. */
+    picture: ({ channel, id }) => {
+      this._net()
+      const box = this.logs.data[String(channel).startsWith('#') ? 'rooms' : 'dms']
+      const m = Object.hasOwn(box, channel) && box[channel].find(x => x.id === id)
+      if (!m?.img) throw new Error('That picture isn’t available any more')
+      return this.pictures.get(m.img, m.from)
+    },
     joinRoom: ({ name, secret = '' }) => {
       name = '#' + safeName(cleanText(name, 32).toLowerCase().replace(/^#+/, '').replace(/\s+/g, '-'), 'room')
       if (name === LOBBY || this.config.rooms.some(r => r.name === name)) return name
@@ -272,6 +300,7 @@ export class Engine extends EventEmitter {
       if (type === 't' && isHex(a, 20)) return this.torrents?.filePath(a, Number(b)) || null
       return null
     },
+    picture: root => this.pictures.have.get(root) || null,
     art: async ref => {
       const p = this.internal.media(ref)
       if (!p) return null
@@ -284,6 +313,7 @@ export class Engine extends EventEmitter {
       return null
     },
     place: ({ kind, id }) => {
+      if (kind === 'picture') return this.pictures.have.get(id) || null
       if (kind === 'file') return this.library.byRoot.get(id)?.path || null
       if (kind === 'transfer') return this.transfers?.items.find(t => t.id === id)?.path || this.config.downloadDir
       if (kind === 'torrent') { const r = this.torrents?.items.find(t => t.hash === id); return r ? path.join(r.path, safeJoin(r.name)) : null }

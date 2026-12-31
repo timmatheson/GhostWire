@@ -74,7 +74,8 @@ const SOUNDS = {
   // Mechanical switch: click on the way down, softer clack coming back up.
   key () { noise(0.014, { freq: 3400, q: 1.4, gain: 1 }); tone(210, 0.05, { type: 'sine', to: 85, gain: 0.64 }); noise(0.012, { freq: 2100, q: 2, gain: 0.32, at: 0.055 }) },
   tap () { noise(0.009, { freq: 4600, q: 2, gain: 0.78 }); tone(320, 0.022, { type: 'sine', to: 160, gain: 0.3 }) },
-  type () { noise(0.006, { freq: 3600 + Math.random() * 1800, q: 3, gain: 0.91 }) },
+  // One notch of the volume knob.
+  notch () { noise(0.006, { freq: 3600 + Math.random() * 1800, q: 3, gain: 0.91 }) },
   on () { tone(620, 0.05, { gain: 0.1 }); tone(930, 0.07, { gain: 0.1, at: 0.05 }) },
   off () { tone(620, 0.05, { gain: 0.1 }); tone(410, 0.07, { gain: 0.1, at: 0.05 }) },
   search () { tone(880, 0.5, { type: 'sine', to: 860, gain: 0.16, wet: 0.7 }); noise(0.5, { freq: 700, to: 5200, q: 5, gain: 0.05 }) },

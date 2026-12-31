@@ -15,12 +15,15 @@ import { SearchView } from './views/search.jsx'
 import { TransfersView, pickTorrents } from './views/transfers.jsx'
 import { LibraryView } from './views/library.jsx'
 import { PeopleView } from './views/people.jsx'
+import { pictureUrl } from './message.jsx'
 import { ChatView } from './views/chat.jsx'
 import { SettingsView } from './views/settings.jsx'
+import { UpdateView } from './views/update.jsx'
 import { speed } from './format.js'
 
 const VIEWS = { search: ['Search', SearchView], transfers: ['Transfers', TransfersView], library: ['Library', LibraryView], people: ['People', PeopleView], chat: ['Chat', ChatView], settings: ['Settings', SettingsView] }
-const NAMES = Object.keys(VIEWS)
+const NAMES = Object.keys(VIEWS) // the ones with a key
+VIEWS.update = ['Updates', UpdateView]
 
 const Led = ({ on, busy, label, value }) => <span class={'led' + (on ? ' on' : '') + (busy ? ' busy' : '')}><i />{label}{value !== undefined && <b>{value}</b>}</span>
 
@@ -47,7 +50,7 @@ function Keys () {
   const news = Object.values(unread.value).reduce((a, b) => a + b, 0)
   return (
     <nav class="keypad" aria-label="Main">
-      {NAMES.map(k => <button type="button" key={k} class="cap" aria-current={view.value === k ? 'page' : undefined} onClick={() => { if (view.value === k) { sfx('key'); browsing.value = null } else go(k) }}><span><Icon name={k} size={24} />{VIEWS[k][0]}</span>{k === 'transfers' && busy.value > 0 && <b>{busy.value}</b>}{k === 'chat' && news > 0 && <b>{news > 99 ? '99+' : news}</b>}</button>)}
+      {NAMES.map(k => <button type="button" key={k} class="cap" aria-current={view.value === k ? 'page' : undefined} onClick={() => { if (view.value === k) { sfx('key'); browsing.value = null } else go(k) }}><span><Icon name={k} size={24} />{VIEWS[k][0]}</span>{k === 'transfers' && busy.value > 0 && <b>{busy.value}</b>}{k === 'chat' && news > 0 && <b>{news > 99 ? '99+' : news}</b>}{k === 'settings' && S.updates.value.found && <b title="Update available">1</b>}</button>)}
       <div class="sticker" aria-hidden="true">Be kind,<br />seed</div>
     </nav>
   )
@@ -76,7 +79,7 @@ function Onboard () {
       <form onSubmit={submit}>
         <h1>Welcome to the wire</h1>
         <p>Ghostwire connects you straight to other people’s shared files. There’s no company or server in the middle.</p>
-        <label class="field big"><span>Pick a handle</span><input value={handle} maxLength={24} autofocus placeholder="acidburn" onInput={e => { sfx('type'); setHandle(e.currentTarget.value) }} /></label>
+        <label class="field big"><span>Pick a handle</span><input value={handle} maxLength={24} autofocus placeholder="acidburn" onInput={e => setHandle(e.currentTarget.value)} /></label>
         <div class="field big"><span>Share some music</span><Button icon="folder" onClick={add}>Choose a folder</Button></div>
         {folders.map(f => <div class="folder" key={f}><span>{f}</span><Button onClick={() => setFolders(folders.filter(x => x !== f))}>Remove</Button></div>)}
         <Switch on={share} label="Share what I download" hint="You can change this any time in Settings" onChange={setShare} />
@@ -92,6 +95,7 @@ function Dialogs () {
   const m = modal.value; const [a, setA] = useState(''); const [b, setB] = useState('')
   useEffect(() => { setA(''); setB('') }, [m])
   const done = fn => async e => { e.preventDefault(); if (await fn()) modal.value = null }
+  if (m?.picture) return <Modal title="Picture" wide><img class="full" src={pictureUrl(m.picture)} alt="Picture from chat" /></Modal>
   if (m === 'intro') return <Intro />
   if (m === 'source') return <SourceModal />
   if (m === 'soundcloud') return <SoundCloudModal />
@@ -135,6 +139,8 @@ function App () {
       const files = [...e.dataTransfer.files]; const text = e.dataTransfer.getData('text')
       const dirs = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry?.()?.isDirectory)
       if (!files.length && text) return openLink(text)
+      const image = view.value === 'chat' && files.find(f => f.type.startsWith('image/'))
+      if (image) return S.attach(image)
       for (const [i, f] of files.entries()) {
         if (/\.torrent$/i.test(f.name)) { if (await S.addTorrent(new Uint8Array(await f.arrayBuffer()), f.name)) view.value = 'transfers' } else if (dirs[i]) { try { await window.gw.call('addFolder', { path: window.gw.pathOf(f), shared: true }); toast(`Sharing ${f.name}`) } catch (x) { toast(x.message, 'error') } } else toast('Drop a .torrent file, or a folder to share', 'warn')
       }
@@ -151,7 +157,7 @@ function App () {
       <main class="bezel"><div class="tube">
         <div class="content" key={view.value + booted + c.onboarded}>{!booted ? <Boot onDone={() => setBooted(true)} /> : !c.onboarded ? <Onboard /> : <View />}</div>
         <Toasts />
-        {drop && <div class="dropzone"><h2>Drop it</h2><p>.torrent files start downloading. Folders get shared.</p></div>}
+        {drop && <div class="dropzone"><h2>Drop it</h2><p>{view.value === 'chat' ? 'Pictures go in your message. ' : ''}.torrent files start downloading. Folders get shared.</p></div>}
         <div class="glass" aria-hidden="true" />
       </div></main>
       <Deck />
@@ -163,4 +169,4 @@ function App () {
 // Hooks for the automated UI test.
 window.__gw = { state: S, player, party, measure, soundNames }
 const Failed = ({ why }) => <div class="failed"><h1>The deck didn’t start</h1><p>{why}</p><Button kind="hot" onClick={() => location.reload()}>Try again</Button></div>
-init().then(() => { player.restore(); render(<App />, document.getElementById('root')) }, err => render(<Failed why={err.message} />, document.getElementById('root')))
+init().then(() => { player.restore(); render(<App />, document.getElementById('root')); window.gw.works() }, err => render(<Failed why={err.message} />, document.getElementById('root')))

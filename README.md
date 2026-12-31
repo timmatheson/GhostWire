@@ -18,9 +18,9 @@ Remember when finding music meant meeting the people who had it? Ghostwire bring
 - **SoundCloud search.** Find tracks with your own API key and open them on SoundCloud. Its rules don't let other apps save tracks, so Ghostwire doesn't.
 - **A tape deck.** Plays your library on a cassette whose reels wind with the song, beside a live spectrum display.
 - **Listening parties.** Open a room, press **Start a listening party** on the deck, and everyone who tunes in hears your tape at the same moment. It plays on while you use the rest of the app.
-- **Chat.** Public rooms, private rooms with a key, and direct messages.
+- **Chat.** Public rooms, private rooms with a key, and direct messages, with replies, @mentions, emoji, links and pictures. Location and camera details are removed from photos you send, and pictures from people who aren't your friends stay hidden until you click.
 - **A ghost with moods.** His wire plugs into whatever is moving, he wears headphones when music plays, and he has opinions about a free internet.
-- **Sounds.** Key clicks, a boot sequence and more, all synthesized live. No samples.
+- **Sounds.** Button clicks, a boot sequence and more, all synthesized live. No samples.
 
 | | |
 |---|---|
@@ -60,7 +60,7 @@ npm start
 
 To build an installer for your system, run `npm run dist`. It lands in `release/`.
 
-**Status:** young. Every build is opened automatically on Windows, Linux and both kinds of Mac, but it has been used by hand only on an Intel Mac. Torrent and SoundCloud search have automated tests against stand-in servers, but little use with real ones yet. Reports from Windows, Linux and Apple Silicon are very welcome.
+**Status:** young. Every release is opened automatically on Windows, Linux and both kinds of Mac, but it has been used by hand only on an Intel Mac. Torrent and SoundCloud search have automated tests against stand-in servers, but little use with real ones yet. Reports from Windows, Linux and Apple Silicon are very welcome.
 
 ### Shortcuts
 
@@ -83,16 +83,19 @@ You can also drop a `.torrent` file on the window to download it, or a folder to
 - **Encrypted, not anonymous.** Connections between people are encrypted, but anyone you connect to, and anyone in a torrent swarm, can see your IP address.
 - **You choose what's shared.** Nothing connects until you finish setup. Hidden files, shortcuts, whole drives and your home folder can't be shared, and others never see where files live on your disk. Sharing your downloads is on by default, and you can turn it off during setup or in Settings. You can also stop sharing any single file from your library.
 - **Where searches go.** To the people you're connected to, archive.org, and any torrent sources or SoundCloud key you add.
+- **Update checks.** Twice a day the app asks GitHub whether there's a new version, which shows GitHub your IP address. You can turn that off on the Updates page. Nothing installs until you press the button.
 - **Share what you have the right to share.** Ghostwire is a tool for your own work, freely licensed music, public domain media and anything else you're allowed to pass on. Support the artists you love.
 
 ## How it works
 
 | Part | What it does |
 |---|---|
+| `src/shell` | Picks which version runs: the installed one, or a newer one from the update button. Updates are signed, and one that doesn't open is undone. Changes here, to Electron or to a dependency need a new installer. |
 | `src/main` | The Electron shell. The interface is sandboxed and reaches the engine only through a fixed set of calls. |
 | `src/engine/p2p.js` | Finds people on the public [Hyperswarm](https://github.com/holepunchto/hyperswarm) DHT. Each user is an ed25519 key. Searches reach connected peers and one hop beyond. Room messages are signed and passed along by members. |
 | `src/engine/hash.js`, `transfers.js` | A file's address is a hash of its size and its 256 KB chunk hashes, so the same file from different people is one download. Sources that send bad data are dropped. |
 | `src/engine/party.js` | Listening parties. The host signs what their deck is doing; listeners fetch the song, measure the gap between the two clocks, and nudge playback to match. Party songs are kept out of your downloads and aren't shared on. |
+| `src/engine/pictures.js` | Pictures in chat. Only the sender hands one out, and only to the person or room it was sent to. |
 | `src/engine/library.js` | Indexes your folders and answers searches. |
 | `src/engine/torrents.js` | [WebTorrent](https://webtorrent.io) over TCP, uTP and web seeds. |
 | `src/engine/torznab.js`, `soundcloud.js`, `archive.js` | Search beyond the network. API keys stay in the engine and never reach the interface. |
@@ -108,6 +111,14 @@ Issues and pull requests are welcome.
 npm test           # engine tests on a private local network
 npm run test:ui    # drives the real app (needs ffmpeg)
 ```
+
+### Releasing
+
+Installers for every system are built on a Mac, not on GitHub:
+
+1. Raise the version in `package.json`, commit, and push to `main`.
+2. Run `npm run release`. It tests, builds all five installers, opens the Mac one, and uploads a draft release. It needs the [GitHub CLI](https://cli.github.com). Add `-- --build-only` to stop before uploading.
+3. GitHub then opens the installers on Windows, Linux and both kinds of Mac (`check-release`). When you're happy, publish the draft.
 
 To run a second copy on the same machine:
 

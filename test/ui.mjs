@@ -18,6 +18,7 @@ const shots = path.resolve('test-output'); await fs.mkdir(shots, { recursive: tr
 const base = await fs.mkdtemp(path.join(os.tmpdir(), 'gw-ui-'))
 const step = async (name, fn) => { const t = Date.now(); await fn(); console.log(`✔ ${name} (${Date.now() - t}ms)`) }
 const until = async fn => { for (let i = 0; i < 200; i++) { if (await fn()) return; await new Promise(resolve => setTimeout(resolve, 50)) } throw new Error('timed out: ' + fn) }
+const until2 = async fn => { let v; await until(async () => (v = await fn())); return v }
 const TORRENT = { dht: false, lsd: false, natUpnp: false, natPmp: false, tracker: false }
 
 const HASH = 'c12fe1c06bba254a9dc9f519b335aa7c1367a88a'
@@ -53,7 +54,7 @@ const errors = []
 page.on('pageerror', e => errors.push(e.message))
 page.on('console', m => { if (m.type() === 'error' && !/archive\.org|ERR_|Failed to load resource/.test(m.text())) errors.push(m.text()) })
 // CLEAN_SHOTS=1 leaves the pop-up notices out, for pictures in the README and on the website.
-const shot = name => page.screenshot({ path: path.join(shots, name + '.png'), style: process.env.CLEAN_SHOTS ? '.toasts { visibility: hidden }' : '' })
+const shot = name => page.screenshot({ timeout: 40000, path: path.join(shots, name + '.png'), style: process.env.CLEAN_SHOTS ? '.toasts { visibility: hidden }' : '' })
 const nav = name => page.locator('.keypad .cap', { hasText: name }).click()
 try {
   await step('boot screen', async () => { await page.locator('.boot pre').waitFor(); await page.waitForTimeout(900); await shot('01-boot') })
@@ -108,9 +109,53 @@ try {
   })
   await step('chat both ways', async () => {
     await nav('Chat'); ana.api.say({ room: '#lobby', text: 'anyone got the first Nightline tape? mine finally snapped' }); kit.api.say({ room: '#lobby', text: 'just put it up, 256k rip' })
-    await page.locator('.msg').nth(1).waitFor(); await page.fill('.talk .prompt input', 'grabbing it now, thank you <b>both</b>'); await page.press('.talk .prompt input', 'Enter')
+    await page.locator('.msg').nth(1).waitFor(); await page.fill('.talk .prompt input:not([type=file])', 'grabbing it now, thank you <b>both</b>'); await page.press('.talk .prompt input:not([type=file])', 'Enter')
     await page.locator('.msg.me').waitFor(); await page.waitForTimeout(200); await shot('09-chat')
     assert.ok(ana.logs.data.rooms['#lobby'].some(m => m.text.includes('<b>both</b>')))
+  })
+  await step('chat: emoji, links, replies and pictures', async () => {
+    const box = page.locator('.talk .prompt input:not([type=file])'); const says = t => page.locator('.msg', { hasText: t })
+    await box.fill('nice  one'); await box.evaluate(i => i.setSelectionRange(5, 5)); await page.click('.emoji-key'); await page.locator('.emoji section button').nth(30).waitFor(); await page.waitForTimeout(200); await shot('09f-emoji')
+    await page.keyboard.type('fire'); await page.locator('.emoji button[aria-label="fire"]').click(); assert.equal(await box.inputValue(), 'nice 🔥 one'); await box.press('Enter')
+    await until(() => ana.logs.data.rooms['#lobby'].some(m => m.text === 'nice 🔥 one'))
+
+    await app.evaluate(({ shell }) => { globalThis.opened = []; shell.openExternal = async u => { globalThis.opened.push(u) } })
+    await kit.api.say({ room: '#lobby', text: 'see http://example.com/a_(b), and (https://example.org/x?y=1&z=2). not javascript:alert(1)' })
+    await says('see http').locator('a').nth(1).waitFor(); assert.equal(await says('see http').locator('a').count(), 2)
+    for (const i of [0, 1]) await says('see http').locator('a').nth(i).click()
+    assert.deepEqual(await app.evaluate(() => globalThis.opened), ['http://example.com/a_(b)', 'https://example.org/x?y=1&z=2']); assert.equal(page.url(), 'gw://app/')
+
+    await says('anyone got').first().hover(); await says('anyone got').first().locator('.reply').click(); await page.locator('.pending', { hasText: 'crashtest' }).waitFor()
+    await box.fill('dubbing you a copy'); await shot('09g-replying'); await box.press('Enter'); await says('dubbing').locator('.quote', { hasText: 'anyone got' }).waitFor()
+    await until(() => ana.logs.data.rooms['#lobby'].some(m => m.text.startsWith('dubbing') && m.re)); assert.equal(await page.locator('.pending').count(), 0)
+    await says('dubbing').locator('.quote').click(); await page.locator('.msg.flash', { hasText: 'anyone got' }).waitFor()
+
+    // A photo with a location inside, pasted in: it arrives, smaller, without the location.
+    await page.evaluate(async () => {
+      const c = new OffscreenCanvas(3000, 1500); const g = c.getContext('2d'); g.fillStyle = '#c33'; g.fillRect(0, 0, 3000, 1500); g.fillStyle = '#fd5'; g.fillRect(300, 300, 900, 900)
+      const j = new Uint8Array(await (await c.convertToBlob({ type: 'image/jpeg' })).arrayBuffer()); const note = new TextEncoder().encode('Exif\0\0SECRET-PLACE')
+      const file = new File([j.slice(0, 2), new Uint8Array([0xff, 0xe1, 0, note.length + 2]), note, j.slice(2)], 'p.jpg', { type: 'image/jpeg' })
+      const d = new DataTransfer(); d.items.add(file); document.querySelector('.talk .prompt input').dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }))
+    })
+    await page.locator('.pending img').waitFor(); await box.press('Enter'); await page.locator('.msg.me .pic img').waitFor()
+    const sent = await until2(() => ana.logs.data.rooms['#lobby'].find(m => m.img)); assert.deepEqual([sent.img.w, sent.img.h, sent.img.type], [2048, 1024, 'webp'])
+    await ana.api.picture({ channel: '#lobby', id: sent.id }); assert.ok(!(await fs.readFile(ana.internal.picture(sent.img.root))).includes('SECRET-PLACE'))
+    // One from a stranger waits for a click.
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=s=320x240:d=1:r=5', path.join(base, 'sleeve.gif')]); const data = new Uint8Array(await fs.readFile(path.join(base, 'sleeve.gif')))
+    await kit.api.dm({ id: await page.evaluate(() => window.__gw.state.me.value), text: 'the sleeve', picture: data })
+    await page.locator('.chan', { hasText: 'zerocool99' }).click(); await page.locator('.pic-off .btn').waitFor(); assert.equal(await page.locator('.pic').count(), 0); await shot('09h-picture-waiting')
+    await page.locator('.pic-off .btn').click(); await page.waitForFunction(() => document.querySelector('.pic img')?.naturalWidth === 320); await page.click('.pic'); await page.locator('dialog .full').waitFor(); await page.waitForTimeout(200); await shot('09i-picture-open'); await page.keyboard.press('Escape'); await page.locator('dialog').waitFor({ state: 'detached' })
+    await page.locator('.chan', { hasText: '#lobby' }).click()
+  })
+  await step('chat: mention someone, and be mentioned', async () => {
+    const box = page.locator('.talk .prompt input:not([type=file])'); const mine = await page.evaluate(() => window.__gw.state.me.value)
+    await box.fill(''); await box.pressSequentially('hey @'); await page.locator('.at-list [role=option]').nth(1).waitFor(); await shot('09j-mention-list')
+    await box.press('ArrowDown'); await page.locator('.at-list [aria-selected=true]', { hasText: 'zerocool99' }).waitFor(); await box.press('Enter')
+    assert.equal(await box.inputValue(), 'hey @zerocool99 '); await box.pressSequentially('and @cra'); await box.press('Tab'); await box.press('Enter')
+    const m = await until2(() => ana.logs.data.rooms['#lobby'].find(x => x.text === 'hey @zerocool99 and @crashtest')); assert.deepEqual(m.at.map(p => p.id).sort(), [ana.id, kit.id].sort())
+    assert.equal(await page.locator('.msg', { hasText: 'hey @zero' }).locator('.at').count(), 2)
+    await page.locator('.chan', { hasText: 'zerocool99' }).click(); await kit.api.say({ room: '#lobby', text: 'nice find @acidburn', at: [{ id: mine, name: 'acidburn' }] })
+    await page.locator('.chan b', { hasText: '@' }).waitFor(); await page.locator('.chan', { hasText: '#lobby' }).click(); await page.locator('.msg.ping .at.you').waitFor(); await shot('09k-mentioned'); assert.equal(await page.locator('.chan b').count(), 0)
   })
   await step('listening party: tune in, stay in sync on every tab, tune out', async () => {
     const song = [...ana.library.entries.values()].find(e => e.name === 'Dial Tone Heart.mp3') // the app has this one already

@@ -1,18 +1,18 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, protocol, screen, session, shell, Tray, utilityProcess, clipboard } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, Notification, protocol, screen, session, shell, Tray, utilityProcess, clipboard } from 'electron'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
+import { Updater, DOWNLOADS } from './updater.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.join(HERE, '..', '..')
 const UI = path.join(ROOT, 'dist-ui')
 const isMac = process.platform === 'darwin'
 
-// GHOSTWIRE_DATA runs a second, fully separate instance (used by the tests).
-if (process.env.GHOSTWIRE_DATA) app.setPath('userData', path.resolve(process.env.GHOSTWIRE_DATA))
-app.setName('Ghostwire')
+// Set by src/shell/boot.js, which decides which version of this file runs.
+const { versions, version, works, relaunch, engine: engineFile } = globalThis.ghostwire
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'gw', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }])
 
@@ -22,8 +22,6 @@ let quitting = false
 let started = false
 let config = {}
 const waitingLinks = []
-
-if (!app.requestSingleInstanceLock()) app.exit(0)
 
 // ---- engine process ---------------------------------------------------------
 
@@ -36,7 +34,7 @@ const engineDir = () => path.join(app.getPath('userData'), 'engine')
 function startEngine () {
   const opts = { dir: engineDir(), defaultDownloads: process.env.GHOSTWIRE_DOWNLOADS || path.join(app.getPath('downloads'), 'Ghostwire') }
   if (process.env.GHOSTWIRE_BOOTSTRAP) opts.bootstrap = JSON.parse(process.env.GHOSTWIRE_BOOTSTRAP)
-  engine = utilityProcess.fork(path.join(ROOT, 'src', 'engine', 'index.js'), [JSON.stringify(opts)], { serviceName: 'Ghostwire Engine', stdio: 'inherit' })
+  engine = utilityProcess.fork(engineFile, [JSON.stringify(opts), ROOT], { serviceName: 'Ghostwire Engine', stdio: 'inherit' })
   engine.on('message', m => {
     if (m.push) {
       if (m.push === 'config') onConfig(m.data)
@@ -67,7 +65,7 @@ function call (method, args, internal = false) {
 
 // ---- gw:// serves the interface, plus local audio and cover art ----------------
 
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.mp3': 'audio/mpeg', '.flac': 'audio/flac', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.oga': 'audio/ogg', '.opus': 'audio/ogg', '.m4a': 'audio/mp4', '.aac': 'audio/aac' }
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif', '.json': 'application/json', '.woff2': 'font/woff2', '.mp3': 'audio/mpeg', '.flac': 'audio/flac', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.oga': 'audio/ogg', '.opus': 'audio/ogg', '.m4a': 'audio/mp4', '.aac': 'audio/aac' }
 
 async function serve (req) {
   const u = new URL(req.url)
@@ -75,6 +73,10 @@ async function serve (req) {
   if (u.host !== 'app') return new Response(null, { status: 404 })
   if (p.startsWith('/media/')) {
     const file = await call('media', [p.slice(7)], true)
+    return file ? sendRange(req, file) : new Response(null, { status: 404 })
+  }
+  if (p.startsWith('/picture/')) {
+    const file = await call('picture', [p.slice(9)], true)
     return file ? sendRange(req, file) : new Response(null, { status: 404 })
   }
   if (p.startsWith('/art/')) {
@@ -148,7 +150,7 @@ function showWindow () {
   win.focus()
 }
 
-function openWeb (url) { if (/^https:\/\//.test(url)) shell.openExternal(url) }
+function openWeb (url) { if (/^https?:\/\//i.test(url)) shell.openExternal(url) }
 
 function onConfig (c) {
   const before = config
@@ -172,6 +174,12 @@ function notifyDone ({ name }) {
   n.on('click', showWindow)
   n.show()
 }
+
+// ---- updates ----------------------------------------------------------------------------
+
+const updater = new Updater({ versions, version, fetch: (url, opts) => net.fetch(url, opts), onChange: s => win?.webContents.send('push', 'updates', s), ...(!app.isPackaged && process.env.GHOSTWIRE_UPDATES ? JSON.parse(process.env.GHOSTWIRE_UPDATES) : {}) })
+// Nothing goes online before setup is finished, and copies run from source are updated with git.
+const lookForUpdates = () => { if (app.isPackaged && config.onboarded && config.updates !== false) updater.check() }
 
 // ---- links and .torrent files opened from outside ------------------------------------
 
@@ -214,7 +222,17 @@ handle('reveal', async what => {
 handle('copy', text => clipboard.writeText(String(text)))
 handle('paste', () => clipboard.readText())
 handle('web', openWeb)
-handle('info', () => ({ version: app.getVersion(), platform: process.platform, max: !!win && (win.isMaximized() || win.isFullScreen()) }))
+handle('info', () => ({ version, platform: process.platform, max: !!win && (win.isMaximized() || win.isFullScreen()) }))
+handle('updates', async act => {
+  if (act === 'check') await updater.check()
+  if (act === 'install') {
+    if (!updater.state.found?.easy) openWeb(DOWNLOADS)
+    else if (await updater.install()) { relaunch(); app.quit() }
+  }
+  return updater.state
+})
+// The interface is up and the engine answers, so this version is worth keeping.
+handle('works', works)
 handle('window', act => {
   if (act === 'min') win.minimize()
   if (act === 'max') win.isFullScreen() ? win.setFullScreen(false) : win.isMaximized() ? win.unmaximize() : win.maximize()
@@ -242,6 +260,8 @@ app.whenReady().then(async () => {
   createWindow()
   process.argv.slice(1).forEach(openExternal)
   app.on('activate', showWindow)
+  setTimeout(lookForUpdates, 15000)
+  setInterval(lookForUpdates, 12 * 3600000)
 })
 
 app.on('window-all-closed', () => { if (!config.closeToTray) app.quit() })

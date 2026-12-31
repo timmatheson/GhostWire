@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks'
-import { config, setting, call, library, info, me, toast, modal } from '../state.js'
+import { config, setting, call, library, info, me, toast, modal, updates, go } from '../state.js'
 import { Button, Switch } from '../parts.jsx'
 import { bytes, count } from '../format.js'
 import { sfx } from '../audio.js'
@@ -64,10 +64,10 @@ export function SettingsView () {
           <Switch on={c.magnets} label="Open magnet links with Ghostwire" hint="Replaces your current torrent app for magnet links" onChange={magnets => setting({ magnets })} />
         </fieldset>
         <fieldset><legend>Privacy</legend>
-          <p>Connections to people are encrypted, but not anonymous: anyone you connect to, and anyone in a torrent swarm, can see your IP address. Searches also go to archive.org, and to any torrent sources and SoundCloud account you add.</p>
+          <p>Connections to people are encrypted, but not anonymous: anyone you connect to, and anyone in a torrent swarm, can see your IP address. Searches also go to archive.org, and to any torrent sources and SoundCloud account you add. Update checks go to GitHub.</p>
           {c.blocked.map(b => <div class="folder" key={b.key}><span><b>Blocked</b>{b.handle || b.key.slice(0, 12)}</span><Button onClick={() => call('unblock', b.key)}>Unblock</Button></div>)}
         </fieldset>
-        <fieldset><legend>About</legend><p>Ghostwire {info.value.version}</p><Button onClick={() => { modal.value = 'intro' }}>Run the cracktro</Button></fieldset>
+        <fieldset><legend>About</legend><p>Ghostwire {info.value.version}</p><Button kind={updates.value.found ? 'hot' : ''} onClick={() => go('update')}>{updates.value.found ? `Update to ${updates.value.found.version}` : 'Updates and release notes'}</Button><Button onClick={() => { modal.value = 'intro' }}>Run the cracktro</Button></fieldset>
       </div>
     </section>
   )

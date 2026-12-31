@@ -4,7 +4,7 @@
   "version": "1.1.0",
   "description": "Serverless peer-to-peer file sharing and torrents in a cyberdeck.",
   "type": "module",
-  "main": "src/main/main.js",
+  "main": "src/shell/boot.js",
   "license": "MIT",
   "private": true,
   "dependencies": {
@@ -16,8 +16,8 @@
     "music-metadata": "^13.11.0",
     "protomux": "^3.13.1",
     "sodium-universal": "^5.0.1",
-    "webtorrent": "^3.0.21",
-    "webrtc-polyfill": "file:vendor/webrtc-stub"
+    "webrtc-polyfill": "file:vendor/webrtc-stub",
+    "webtorrent": "^3.0.21"
   },
   "devDependencies": {
     "@fontsource/chakra-petch": "^6.0.1",
@@ -29,7 +29,8 @@
     "esbuild": "^0.28.2",
     "playwright-core": "^1.66.1",
     "preact": "^11.3.0",
-    "three": "^0.188.0"
+    "three": "^0.188.0",
+    "unicode-emoji-json": "^0.9.0"
   },
   "overrides": {
     "webrtc-polyfill": "$webrtc-polyfill"
@@ -39,7 +40,9 @@
     "ui": "node scripts/build-ui.mjs",
     "test": "node test/run.mjs",
     "test:ui": "npm run ui && node test/ui.mjs",
-    "dist": "npm run ui && electron-builder --publish never"
+    "dist": "npm run ui && electron-builder --publish never",
+    "release": "node scripts/release.mjs",
+    "update-key": "node scripts/update-package.mjs"
   },
   "author": "Tim Matheson",
   "build": {
@@ -52,6 +55,7 @@
     },
     "files": [
       "src/main/**",
+      "src/shell/**",
       "src/engine/**",
       "dist-ui/**",
       "assets/*.png",

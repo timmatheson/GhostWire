@@ -8,6 +8,7 @@ import b4a from 'b4a'
 import hcrypto from 'hypercore-crypto'
 import { CHUNK, blake, chunkCount, chunkSize, readFull } from './hash.js'
 import { publicView } from './library.js'
+import { cleanPicture } from './pictures.js'
 import { TokenBucket, RateLimiter, Speed, isHex, cleanText, kindOf, extOf } from './util.js'
 
 const PROTOCOL = 'ghostwire/1'
@@ -17,6 +18,8 @@ const SEARCH_TTL = 2
 const PAGE = 400
 const MAX_PENDING_UPLOADS = 64
 const MAX_PARTY = 8192
+const MAX_EXTRAS = 1024
+const NO_PICTURES = '[sent a picture. Update Ghostwire to see it]'
 
 const topicFor = (name, secret = '') => name === LOBBY
   ? blake(b4a.from('ghostwire:v1:lobby'))
@@ -130,6 +133,8 @@ export class Network extends EventEmitter {
     this.seen = new Map() // message/query id -> time
     this.routes = new Map() // query id -> { peer, left }
     this.mine = new Set() // query ids we started
+    this.plain = new Set() // messages that reached us without their extras
+    this.pictures = null // chat pictures, which are offered only to the people they were sent to
     this.uploadLimiter = new RateLimiter(config.uploadLimit || 0)
     this.handles = new Map() // open file cache: root -> { fh, timer }
     this.bootstrap = bootstrap
@@ -191,7 +196,7 @@ export class Network extends EventEmitter {
 
   _sweep () {
     const old = Date.now() - 10 * 60000
-    for (const [k, t] of this.seen) if (t < old) { this.seen.delete(k); this.routes.delete(k); this.mine.delete(k) }
+    for (const [k, t] of this.seen) if (t < old) { this.seen.delete(k); this.routes.delete(k); this.mine.delete(k); this.plain.delete(k) }
   }
 
   _fresh (id) {
@@ -229,8 +234,9 @@ export class Network extends EventEmitter {
         return
       case 'dm': {
         if (!peer.buckets.chat.take()) return
-        const text = cleanText(m.text, 2000).trim()
-        if (text) this.emit('dm', { with: peer.id, from: peer.id, handle: peer.profile?.handle || 'anon', text, ts: Date.now() })
+        const x = cleanExtras(m.x)
+        const text = x.img && m.x.bare === true ? '' : cleanText(m.text, 2000).trim()
+        if (text || x.img) this.emit('dm', { id: isHex(m.id, 16) ? m.id : newId(), with: peer.id, from: peer.id, handle: peer.profile?.handle || 'anon', text, ts: Date.now(), ...x })
         return
       }
       case 'browse': {
@@ -317,16 +323,25 @@ export class Network extends EventEmitter {
     this.announce()
   }
 
-  say (name, text) {
+  /**
+   * Replies and pictures travel beside the message with a signature of their own, so people on
+   * versions that only know plain text still see, check and pass along the text.
+   */
+  say (name, text, extras = {}) {
     const room = this.rooms.get(name)
     text = cleanText(text, 2000).trim()
-    if (!room || !text) return null
-    const m = { t: 'msg', room: room.id, from: this.id, handle: this.profile().handle, ts: Date.now(), text }
+    const x = cleanExtras(extras)
+    if (!room || (!text && !x.img)) return null
+    const m = { t: 'msg', room: room.id, from: this.id, handle: this.profile().handle, ts: Date.now(), text: text || NO_PICTURES }
     const digest = msgDigest(m)
     m.sig = b4a.toString(hcrypto.sign(digest, this.keyPair.secretKey), 'hex')
+    if (Object.keys(x).length) {
+      m.x = JSON.stringify(text ? x : { ...x, bare: true })
+      m.xsig = b4a.toString(hcrypto.sign(extrasDigest(digest, m.x), this.keyPair.secretKey), 'hex')
+    }
     this._fresh(b4a.toString(digest, 'hex'))
     for (const p of this.peers.values()) if (p.rooms.has(room.id)) p.send(m)
-    return { room: name, from: this.id, handle: m.handle, ts: m.ts, text }
+    return { id: idOf(digest), room: name, from: this.id, handle: m.handle, ts: m.ts, text, ...x }
   }
 
   _onroom (peer, m) {
@@ -336,12 +351,23 @@ export class Network extends EventEmitter {
     const room = [...this.rooms.values()].find(r => r.id === m.room)
     if (!room || this.config.blocked.some(b => b.key === m.from)) return
     const digest = msgDigest(m)
-    if (this.seen.has(b4a.toString(digest, 'hex'))) return
+    const key = b4a.toString(digest, 'hex')
+    const again = this.seen.has(key)
+    if (again && !(m.x && this.plain.has(key))) return
     if (!hcrypto.verify(digest, b4a.from(m.sig, 'hex'), b4a.from(m.from, 'hex'))) return
-    this._fresh(b4a.toString(digest, 'hex'))
-    const text = cleanText(m.text, 2000).trim()
-    if (text) this.emit('room', { room: room.name, from: m.from, handle: cleanText(m.handle, 24).trim() || 'anon', ts: m.ts, text })
+    let extras = null
+    if (typeof m.x === 'string' && m.x.length <= MAX_EXTRAS && isHex(m.xsig, 64) && hcrypto.verify(extrasDigest(digest, m.x), b4a.from(m.xsig, 'hex'), b4a.from(m.from, 'hex'))) {
+      try { extras = JSON.parse(m.x) } catch {}
+    }
+    const x = cleanExtras(extras)
+    if (again && !extras) return
+    if (extras) this.plain.delete(key); else this.plain.add(key)
+    if (!again) this._fresh(key)
+    const text = x.img && extras.bare === true ? '' : cleanText(m.text, 2000).trim()
+    // A copy relayed by an older version arrives stripped; when the whole one follows, it fills in the rest.
+    if (text || x.img) this.emit(again ? 'room-extras' : 'room', { id: idOf(digest), room: room.name, from: m.from, handle: cleanText(m.handle, 24).trim() || 'anon', ts: m.ts, text, ...x })
     const out = { t: 'msg', room: m.room, from: m.from, handle: m.handle, ts: m.ts, text: m.text, sig: m.sig }
+    if (extras) { out.x = m.x; out.xsig = m.xsig }
     for (const p of this.peers.values()) if (p !== peer && p.id !== m.from && p.rooms.has(m.room)) p.send(out)
   }
 
@@ -370,13 +396,15 @@ export class Network extends EventEmitter {
     for (const p of this.peers.values()) if (p !== peer && p.id !== m.from && p.rooms.has(m.room)) p.send(out)
   }
 
-  dm (id, text) {
+  dm (id, text, extras = {}) {
     const peer = this.peers.get(id)
     text = cleanText(text, 2000).trim()
+    const x = cleanExtras(extras)
     if (!peer) throw new Error('That user is offline')
-    if (!text) return null
-    peer.send({ t: 'dm', text })
-    return { with: id, from: this.id, handle: this.profile().handle, text, ts: Date.now() }
+    if (!text && !x.img) return null
+    const mid = newId()
+    peer.send({ t: 'dm', id: mid, text: text || NO_PICTURES, x: text ? x : { ...x, bare: true } })
+    return { id: mid, with: id, from: this.id, handle: this.profile().handle, text, ts: Date.now(), ...x }
   }
 
   // ---- uploads ----------------------------------------------------------------
@@ -388,11 +416,11 @@ export class Network extends EventEmitter {
     try {
       while (peer.uploads.length && !peer.closed) {
         const m = peer.uploads.shift()
-        const entry = this.library.shared(m.root)
+        const entry = this.library.shared(m.root) || this.pictures?.offered(m.root, peer)
         if (!entry) { peer.send({ t: 'no', req: m.req, why: 'not shared' }); continue }
         let data, index = 0
         try {
-          if (m.t === 'manifest') data = await this.library.manifest(m.root)
+          if (m.t === 'manifest') data = await (entry.picture ? this.pictures : this.library).manifest(m.root)
           else {
             index = m.i
             if (!Number.isSafeInteger(index) || index < 0 || index >= chunkCount(entry.size)) throw new Error('bad chunk')
@@ -405,7 +433,7 @@ export class Network extends EventEmitter {
         const flushed = peer.blob.send({ req: m.req, index, data })
         peer.up.add(data.byteLength)
         this.count('up', data.byteLength)
-        this.emit('upload', { peer: peer.id, root: m.root, name: entry.name, bytes: data.byteLength })
+        if (!entry.picture) this.emit('upload', { peer: peer.id, root: m.root, name: entry.name, bytes: data.byteLength })
         if (!flushed) await new Promise(resolve => {
           const done = () => { peer.conn.off('drain', done); peer.off('close', done); resolve() }
           peer.conn.once('drain', done)
@@ -498,6 +526,22 @@ export class Network extends EventEmitter {
 
 function msgDigest (m) {
   return blake(b4a.from(JSON.stringify(['ghostwire-msg', m.room, m.from, m.handle, m.ts, m.text])))
+}
+
+const extrasDigest = (digest, x) => blake(b4a.from('ghostwire-msg-extras'), digest, b4a.from(x))
+// Part of a room message's own hash, so everyone in the room knows it by the same id and nobody can reuse one.
+const idOf = digest => b4a.toString(digest, 'hex').slice(0, 32)
+const newId = () => crypto.randomBytes(16).toString('hex')
+
+/** What a message can carry besides text: the id of the message it answers, a picture, and who it mentions. */
+function cleanExtras (x) {
+  const out = {}
+  if (isHex(x?.re, 16)) out.re = x.re
+  const img = cleanPicture(x?.img)
+  if (img) out.img = img
+  const at = (Array.isArray(x?.at) ? x.at : []).slice(0, 5).filter(p => isHex(p?.id)).map(p => ({ id: p.id, name: cleanText(p.name, 24).trim() })).filter(p => p.name)
+  if (at.length) out.at = at
+  return out
 }
 
 const partyDigest = m => blake(b4a.from(JSON.stringify(['ghostwire-party', m.room, m.from, m.body])))

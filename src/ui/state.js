@@ -1,11 +1,13 @@
 import { signal, computed, batch } from '@preact/signals'
 import { sfx, setSound } from './audio.js'
 import { playable } from './format.js'
+import { prepare } from './picture.js'
 
 export const ready = signal(false)
 export const me = signal('')
 export const info = signal({ platform: 'darwin', version: '' })
 export const maximized = signal(false)
+export const updates = signal({ version: '', found: null, checking: false, installing: false, checked: 0, error: '', failed: '' })
 export const config = signal({ skin: 'holo', crt: true, motion: true, sources: [], soundcloud: false, friends: [], blocked: [], rooms: [], folders: [], limits: {} })
 export const library = signal({ totals: { files: 0, bytes: 0 }, items: [] })
 export const scan = signal({ active: false })
@@ -15,8 +17,12 @@ export const transfers = signal([])
 export const torrents = signal([])
 export const rates = signal({ down: 0, up: 0, swarm: 0, session: { up: 0, down: 0 }, stats: { up: 0, down: 0 } })
 export const chat = signal({ rooms: {}, dms: {} })
+export const pictures = signal(new Set()) // roots of chat pictures on this computer
+export const answering = signal(null) // the message being replied to
+export const attached = signal(null) // { data, thumb, size }: a picture waiting to be sent
 export const party = signal({ list: [], tuned: null })
 export const unread = signal({})
+export const pinged = signal({}) // channels with an unread mention of you, or a reply to you
 export const view = signal('search')
 export const channel = signal('#lobby')
 export const browsing = signal(null) // { id, handle, items, loading, error }
@@ -131,11 +137,25 @@ export async function browse (id, handle) {
   } catch (err) { if (browsing.value?.id === id) browsing.value = { id, handle, items: [], loading: false, error: err.message } }
 }
 
+export async function attach (file) {
+  const at = channel.value
+  try { const p = await prepare(file); if (channel.value === at) attached.value = p } catch (err) { toast(err.message, 'error') }
+}
+
 export function openChannel (key) {
+  if (key !== channel.value) { answering.value = null; attached.value = null }
   channel.value = key
   view.value = 'chat'
   const { [key]: _, ...rest } = unread.value
   unread.value = rest
+  if (pinged.value[key]) { const { [key]: _p, ...others } = pinged.value; pinged.value = others }
+}
+
+export const checkUpdates = () => attempt(() => window.gw.updates('check'))
+export const installUpdate = () => attempt(() => window.gw.updates('install'))
+function onUpdates (u) {
+  if (u.found && u.found.version !== updates.value.found?.version && view.value !== 'update') toast(`Ghostwire ${u.found.version} is out. See Settings.`)
+  updates.value = u
 }
 
 // ---- engine -> UI ------------------------------------------------------------------
@@ -154,7 +174,9 @@ function addChat (kind, key, m) {
   if (m.from === me.value) return
   if (view.value !== 'chat' || channel.value !== key || !document.hasFocus()) {
     unread.value = { ...unread.value, [key]: (unread.value[key] || 0) + 1 }
-    if (kind === 'dms' || m.text.toLowerCase().includes(config.value.handle.toLowerCase())) sfx('message')
+    const toMe = m.at?.some(p => p.id === me.value) || (m.re && (box[key] || []).some(x => x.id === m.re && x.from === me.value))
+    if (toMe) pinged.value = { ...pinged.value, [key]: true }
+    if (kind === 'dms' || toMe || m.text.toLowerCase().includes(config.value.handle.toLowerCase())) sfx('message')
   }
 }
 const PUSH = {
@@ -168,12 +190,15 @@ const PUSH = {
   results: addHits,
   room: m => addChat('rooms', m.room, m),
   dm: m => addChat('dms', m.with, m),
+  edit: m => { const { rooms } = chat.value; chat.value = { ...chat.value, rooms: { ...rooms, [m.room]: (rooms[m.room] || []).map(x => x.id === m.id ? m : x) } } },
+  picture: root => { pictures.value = new Set(pictures.value).add(root) },
   party: p => { party.value = p },
   upload: u => { lastUpload.value = { ...u, at: Date.now() } },
   done: d => { sfx('done'); finished(d.name) },
   notice: n => toast(n.text, n.level),
   window: w => { maximized.value = w.max },
   links: () => takeLinks(),
+  updates: onUpdates,
   restarted: () => { toast('The network engine restarted', 'warn'); load() }
 }
 async function takeLinks () {
@@ -182,7 +207,7 @@ async function takeLinks () {
 async function load () {
   const b = await window.gw.call('boot')
   batch(() => {
-    me.value = b.id; config.value = b.config; library.value = b.library; scan.value = b.scan; chat.value = b.chat; party.value = b.party || { list: [], tuned: null }
+    me.value = b.id; config.value = b.config; library.value = b.library; scan.value = b.scan; chat.value = b.chat; pictures.value = new Set(b.pictures); party.value = b.party || { list: [], tuned: null }
     onTick(b.tick)
   })
   applySound()
@@ -192,6 +217,7 @@ export async function init () {
   const i = await window.gw.info()
   info.value = i; maximized.value = i.max
   await load()
+  updates.value = await window.gw.updates()
   ready.value = true
 }
 export const onReady = () => { if (config.value.onboarded) takeLinks() }

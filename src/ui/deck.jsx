@@ -79,7 +79,7 @@ function Display () {
 
 function Knob () {
   const v = volume.value; const notch = useRef(Math.round(v * 20)); const drag = useRef(null)
-  const set = n => { setVolume(n); const k = Math.round(volume.value * 20); if (k !== notch.current) { notch.current = k; sfx('type') } }
+  const set = n => { setVolume(n); const k = Math.round(volume.value * 20); if (k !== notch.current) { notch.current = k; sfx('notch') } }
   return (
     <div class="knob-wrap">
       <div class="knob" role="slider" tabIndex={0} aria-label="Volume" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(v * 100)} style={{ '--turn': `${-135 + v * 270}deg` }}

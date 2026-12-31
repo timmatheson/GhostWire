@@ -1,0 +1,55 @@
+# Opens the installers of a draft release on real machines of each kind. `npm run release` starts it.
+# Nothing waits for it: if GitHub is short of Macs, the other results still arrive.
+name: check-release
+on:
+  workflow_dispatch:
+    inputs:
+      tag: { description: 'Release to try, such as v1.2.0', required: true }
+permissions:
+  contents: write # drafts are invisible to a read-only token
+jobs:
+  open:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, file: Ghostwire-windows.exe }
+          - { os: ubuntu-latest, file: Ghostwire-linux.deb }
+          - { os: macos-latest, file: Ghostwire-mac-apple-silicon.dmg }
+          - { os: macos-15-intel, file: Ghostwire-mac-intel.dmg }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults: { run: { shell: bash } }
+    env:
+      TAG: ${{ inputs.tag }}
+      FILE: ${{ matrix.file }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - name: Download and check the installer
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release download "$TAG" -p "$FILE" -p SHA256SUMS.txt -D in
+          cd in && grep " $FILE\$" SHA256SUMS.txt > one.txt
+          if command -v sha256sum; then sha256sum -c one.txt; else shasum -a 256 -c one.txt; fi
+      - name: Open the Mac app
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach "in/$FILE" -nobrowse -mountpoint "$RUNNER_TEMP/dmg"
+          ditto "$RUNNER_TEMP/dmg/Ghostwire.app" "$RUNNER_TEMP/Ghostwire.app"
+          codesign --verify --deep --strict "$RUNNER_TEMP/Ghostwire.app"
+          node test/ui.mjs "$RUNNER_TEMP/Ghostwire.app/Contents/MacOS/Ghostwire" --reopen
+      - name: Install and open the Windows app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Start-Process "in\$env:FILE" -ArgumentList '/S', '/currentuser', "/D=$env:RUNNER_TEMP\Ghostwire" -Wait
+          node test/ui.mjs "$env:RUNNER_TEMP\Ghostwire\Ghostwire.exe" --reopen
+      - name: Install and open the Linux app
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y "./in/$FILE"
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          xvfb-run -a node test/ui.mjs /opt/Ghostwire/ghostwire --reopen

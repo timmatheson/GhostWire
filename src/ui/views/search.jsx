@@ -5,7 +5,6 @@ import { bytes, clock, quality, titleOf, fileLink, count, speed } from '../forma
 import { Ghost, Chamber, holo, mood } from '../ghost.jsx'
 import { GhostSays } from '../ghost-says.jsx'
 import { Gauges } from '../gauges.jsx'
-import { sfx } from '../audio.js'
 import { Icon, Sigil } from '../icons.jsx'
 
 const KINDS = [['any', 'Everything'], ['audio', 'Music'], ['video', 'Video'], ['image', 'Images'], ['text', 'Text'], ['archive', 'Archives'], ['app', 'Programs']]
@@ -19,7 +18,7 @@ export function SearchView () {
     <section class={'view search' + (s.at ? '' : ' home')}>
       <form class="prompt" onSubmit={e => { e.preventDefault(); runSearch(input.current.value) }}>
         <span aria-hidden="true">&gt;</span>
-        <input ref={input} id="q" value={s.text} placeholder="Artist, album, song or file" aria-label="Search" spellcheck={false} autocomplete="off" maxLength={200} onInput={e => { sfx('type'); search.value = { ...search.value, text: e.currentTarget.value } }} />
+        <input ref={input} id="q" value={s.text} placeholder="Artist, album, song or file" aria-label="Search" spellcheck={false} autocomplete="off" maxLength={200} onInput={e => { search.value = { ...search.value, text: e.currentTarget.value } }} />
         <select value={s.kind} aria-label="File type" onChange={e => kind(e.currentTarget.value)}>{KINDS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
         <button class="btn hot" type="submit"><Icon name="search" /><span>Search</span></button>
       </form>

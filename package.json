@@ -1,7 +1,7 @@
 {
   "name": "ghostwire",
   "productName": "Ghostwire",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Serverless peer-to-peer file sharing and torrents in a cyberdeck.",
   "type": "module",
   "main": "src/shell/boot.js",

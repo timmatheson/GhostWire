@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef } from 'preact/hooks'
 import { peers, config, call, browsing, browse, openChannel, modal, me, toast, download, myRoots, rates, online } from '../state.js'
 import { Button, Table, Empty, NameCell, openMenu } from '../parts.jsx'
-import { bytes, clock, quality, titleOf, fileLink, count } from '../format.js'
+import { bytes, clock, quality, titleOf, fileLink, count, playable } from '../format.js'
+import { playFrom } from '../player.js'
 import { netScene } from '../scene.js'
 import { Sigil } from '../icons.jsx'
 
@@ -57,7 +58,8 @@ function Browse ({ b }) {
   const have = myRoots.value
   const into = f => ({ ...f, into: f.dir })
   const cols = useMemo(() => [
-    { id: 'name', label: 'Name', width: 'minmax(200px, 3fr)', get: titleOf, render: f => <NameCell f={f} main={titleOf(f)} sub={have.has(f.root) ? 'You have this' : f.kind === 'app' ? 'Program: can be harmful' : null} /> },
+    { id: 'p', label: '', width: '30px', fixed: true, get: () => '', render: f => playable(f) && <Button icon="play" aria-label={`Play ${titleOf(f)}`} title="Play without downloading" onClick={() => playFrom(f, have.has(f.root))} /> },
+    { id: 'name', label: 'Name', width: 'minmax(180px, 3fr)', get: titleOf, render: f => <NameCell f={f} main={titleOf(f)} sub={have.has(f.root) ? 'You have this' : f.kind === 'app' ? 'Program: can be harmful' : null} /> },
     { id: 'artist', label: 'Artist', width: 'minmax(80px, 1.3fr)', get: f => f.meta?.artist || '' },
     { id: 'dir', label: 'Folder', width: 'minmax(100px, 2fr)', get: f => f.dir, sort: f => f.dir + '/' + f.name },
     { id: 'q', label: 'Format', width: '118px', get: quality },
@@ -71,6 +73,7 @@ function Browse ({ b }) {
       <div class="panel fill"><Table label={`${b.handle}'s files`} rows={b.items} cols={cols} rowKey={f => f.root + f.dir + f.name} initialSort={{ id: 'dir', dir: 1 }} onOpen={l => download(l.map(into))}
         empty={b.loading ? <Empty mood="search" title="Opening their share">Asking {b.handle} for a file list.</Empty> : b.error ? <Empty mood="lost" title="Couldn't get their files">{b.error}</Empty> : <Empty title="Nothing shared">{b.handle} isn't sharing any files right now.</Empty>}
         onMenu={l => [
+          l.length === 1 && playable(l[0]) && ['Play', () => playFrom(l[0], have.has(l[0].root))],
           [l.length > 1 ? `Download ${l.length} files` : 'Download', () => download(l.map(into))],
           l.length === 1 && ['Download whole folder', () => download(b.items.filter(f => f.dir === l[0].dir).map(into))],
           l.length === 1 && ['Copy link', () => { window.gw.copy(fileLink(l[0])); toast('Link copied') }]]}

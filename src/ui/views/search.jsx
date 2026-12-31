@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { search, runSearch, clearSearch, download, addTorrent, grab, browse, myRoots, peers, online, config, torrents, transfers, modal, me, toast } from '../state.js'
 import { Button, Tabs, Table, Empty, NameCell, Meter, Switch } from '../parts.jsx'
-import { bytes, clock, quality, titleOf, fileLink, count, speed } from '../format.js'
+import { bytes, clock, quality, titleOf, fileLink, count, speed, playable } from '../format.js'
+import { playFrom } from '../player.js'
 import { Ghost, Chamber, holo, mood } from '../ghost.jsx'
 import { GhostSays } from '../ghost-says.jsx'
 import { Gauges } from '../gauges.jsx'
@@ -45,7 +46,8 @@ function Results () {
 function Hits ({ hits, waiting }) {
   const have = myRoots.value
   const cols = useMemo(() => [
-    { id: 'name', label: 'Name', width: 'minmax(200px, 3fr)', get: titleOf, render: f => <NameCell f={f} main={titleOf(f)} sub={have.has(f.root) ? 'You have this' : f.kind === 'app' ? 'Program: can be harmful' : null} /> },
+    { id: 'p', label: '', width: '30px', fixed: true, get: () => '', render: f => playable(f) && <Button icon="play" aria-label={`Play ${titleOf(f)}`} title="Play without downloading" onClick={() => playFrom(f, have.has(f.root))} /> },
+    { id: 'name', label: 'Name', width: 'minmax(180px, 3fr)', get: titleOf, render: f => <NameCell f={f} main={titleOf(f)} sub={have.has(f.root) ? 'You have this' : f.kind === 'app' ? 'Program: can be harmful' : null} /> },
     { id: 'artist', label: 'Artist', width: 'minmax(90px, 1.6fr)', get: f => f.meta?.artist || '' },
     { id: 'q', label: 'Format', width: '118px', get: quality, sort: f => f.meta?.lossless ? 9999 : f.meta?.kbps || 0, desc: true },
     { id: 'len', label: 'Length', width: '66px', cls: 'num', get: f => clock(f.meta?.secs), sort: f => f.meta?.secs },
@@ -58,7 +60,7 @@ function Hits ({ hits, waiting }) {
     : peers.value.length ? <Empty mood="lost" title="Nobody online has that">Try fewer words, or check the other tabs.</Empty>
       : <Empty title="No one else is online yet">Invite friends to Ghostwire, or try the free archive tab. It works on its own.</Empty>
   return <Table label="Search results" rows={hits} cols={cols} rowKey={f => f.root} initialSort={{ id: 'src', dir: -1 }} onOpen={l => download(l)} empty={text}
-    onMenu={l => [[l.length > 1 ? `Download ${l.length} files` : 'Download', () => download(l)], l.length === 1 && [`Browse ${l[0].handle || 'this user'}'s files`, () => browse(l[0].owner, l[0].handle)], l.length === 1 && ['Copy link', () => window.gw.copy(fileLink(l[0]))]]}
+    onMenu={l => [l.length === 1 && playable(l[0]) && ['Play', () => playFrom(l[0], have.has(l[0].root))], [l.length > 1 ? `Download ${l.length} files` : 'Download', () => download(l)], l.length === 1 && [`Browse ${l[0].handle || 'this user'}'s files`, () => browse(l[0].owner, l[0].handle)], l.length === 1 && ['Copy link', () => window.gw.copy(fileLink(l[0]))]]}
     bar={(sel, all) => <><span>{count(all.length, 'result')}</span><Button kind="hot" icon="down" quiet disabled={!sel.length} onClick={() => download(sel)}>{sel.length > 1 ? `Download ${sel.length}` : 'Download'}</Button></>} />
 }
 

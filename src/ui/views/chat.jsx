@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { chat, channel, config, peers, unread, openChannel, call, attempt, me, modal, pinged, answering, attached, attach, pictures, toast } from '../state.js'
 import { Button, openMenu, Empty } from '../parts.jsx'
 import { Icon, Sigil } from '../icons.jsx'
@@ -26,7 +26,8 @@ export function ChatView () {
   const re = answering.value; const pic = attached.value; const byId = new Map(log.filter(m => m.id).map(m => [m.id, m]))
   // Opening the reply or picture strip shrinks the log; stay at the newest message.
   useLayoutEffect(() => { if (stick.current) box.current.scrollTop = box.current.scrollHeight }, [re, pic])
-  useEffect(() => { stick.current = true; setEmoji(false); setAt(null); picked.current.clear(); input.current?.focus(); openChannel(key) }, [key])
+  // Before anything can be typed in the new conversation, or it would undo the start of it.
+  useLayoutEffect(() => { stick.current = true; setEmoji(false); setAt(null); picked.current.clear(); input.current?.focus(); openChannel(key) }, [key])
   const people = isRoom ? here : peers.value.filter(p => p.id === key)
   const [at, setAt] = useState(null); const picked = useRef(new Map())
   const found = at ? people.filter(p => p.handle.toLowerCase().includes(at.word)).sort((a, b) => b.handle.toLowerCase().startsWith(at.word) - a.handle.toLowerCase().startsWith(at.word) || a.handle.localeCompare(b.handle)).slice(0, 8) : []
@@ -39,6 +40,7 @@ export function ChatView () {
       if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); return mention(found[sel]) }
       if (e.key === 'Escape') { e.preventDefault(); return setAt(null) }
     }
+    if (e.key === 'Escape' && emoji) return setEmoji(false)
     if (e.key === 'Escape' && (re || pic)) { answering.value = null; attached.value = null }
   }
   const reply = m => { answering.value = m; input.current?.focus() }
@@ -47,7 +49,7 @@ export function ChatView () {
     if (!el) return
     el.scrollIntoView({ block: 'center' }); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash')
   }
-  const insert = e => { const i = input.current; i.setRangeText(e, i.selectionStart, i.selectionEnd, 'end'); setEmoji(false); i.focus() }
+  const insert = e => { const i = input.current; i.setRangeText(e, i.selectionStart, i.selectionEnd, 'end') }
   const paste = e => { const f = [...e.clipboardData.files].find(f => f.type.startsWith('image/')); if (f) { e.preventDefault(); attach(f) } }
   const msgMenu = (e, m) => {
     // Leave the system's own behavior for selected text alone.

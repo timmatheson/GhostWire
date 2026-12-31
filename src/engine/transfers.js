@@ -20,6 +20,7 @@ export class Transfers extends EventEmitter {
     this.limiter = new RateLimiter(downloadLimit)
     this.closed = false
     this.retryAt = new Map()
+    this.readers = new Set() // wake-up calls for people playing a file that is still arriving
     for (const t of this.items) if (t.state === 'active') t.state = 'queued'
     network.on('peer-ready', peer => {
       // A source came back: try its waiting downloads right away.
@@ -78,7 +79,40 @@ export class Transfers extends EventEmitter {
 
   _find (id) { return this.items.find(t => t.id === id) }
   _part (t) { return path.join(this.downloadDir(), '.ghostwire-parts', t.root + '.part') }
-  _changed () { this.store.save(); this.emit('change') }
+  _changed () { this.store.save(); this._wake(); this.emit('change') }
+  _wake () { for (const wake of [...this.readers]) wake() }
+
+  /**
+   * Part of a file from `start`, at most to the end of its chunk, even while the file is still arriving.
+   * Asking for a chunk moves it, and what follows it, to the front of the line.
+   */
+  async read (id, start, end, patience = 60000) {
+    const t = this._find(id)
+    if (!t || !(start >= 0) || start >= t.size) throw new Error('Nothing to read there')
+    const i = Math.floor(start / CHUNK)
+    const want = Math.min(end, t.size - 1, (i + 1) * CHUNK - 1) - start + 1
+    const from = async fh => {
+      const buf = Buffer.allocUnsafeSlow(want)
+      if (await readFull(fh, buf, want, start) !== want) throw new Error('That file changed')
+      return buf
+    }
+    const giveUp = Date.now() + patience
+    for (;;) {
+      if (t.state === 'done') {
+        const fh = await fsp.open(t.path, 'r')
+        try { return await from(fh) } finally { await fh.close() }
+      }
+      if (this.closed || ['removed', 'paused', 'error'].includes(t.state) || Date.now() > giveUp) throw new Error('That file stopped arriving')
+      const run = this.live.get(id)
+      if (run?.have?.[i]) return from(run.fh)
+      if (run?.have) hurry(run, i)
+      await new Promise(resolve => {
+        const wake = () => { clearTimeout(timer); this.readers.delete(wake); resolve() }
+        const timer = setTimeout(wake, 500)
+        this.readers.add(wake)
+      })
+    }
+  }
 
   _tick () {
     const now = Date.now()
@@ -147,6 +181,9 @@ export class Transfers extends EventEmitter {
       const todo = []
       for (let i = n - 1; i >= 0; i--) if (!have[i]) todo.push(i)
       let left = todo.length
+      run.have = have; run.todo = todo; run.fh = fh
+      if (kindOf(t.name) === 'video') this.emit('begun', t.root)
+      this._wake()
       const save = () => {
         const bits = Buffer.alloc(Math.ceil(n / 8))
         for (let i = 0; i < n; i++) if (have[i]) bits[i >> 3] |= 1 << (i & 7)
@@ -181,6 +218,7 @@ export class Transfers extends EventEmitter {
           try { await fh.write(data, 0, data.byteLength, i * CHUNK) } catch (err) { failure = err; break }
           have[i] = 1
           left--
+          this._wake()
           t.received += data.byteLength
           run.speed.add(data.byteLength)
         }
@@ -213,7 +251,7 @@ export class Transfers extends EventEmitter {
       if (left) return false
       if (!running()) return false
       await fh.sync()
-    } finally { await fh.close() }
+    } finally { run.have = null; await fh.close() }
 
     const dir = path.join(this.downloadDir(), t.dir || '')
     await fsp.mkdir(dir, { recursive: true })
@@ -249,9 +287,17 @@ export class Transfers extends EventEmitter {
 
   async close () {
     this.closed = true
+    this._wake()
     clearInterval(this.timer)
     await Promise.race([Promise.allSettled([...this.live.values()].map(r => r.finished)), sleep(1500)])
     for (const t of this.items) if (t.state === 'active') t.state = 'queued'
     await this.store.flush()
   }
+}
+
+/** Workers take from the end of the list, so put chunk i there, with the ones after it next. */
+function hurry ({ todo, have }, i) {
+  if (todo.at(-1) === i || !todo.includes(i)) return
+  const rank = x => x >= i ? x - i : x + have.length
+  todo.sort((a, b) => rank(b) - rank(a))
 }

@@ -1,7 +1,7 @@
 import { computed, effect, untracked } from '@preact/signals'
 import { useEffect, useState } from 'preact/hooks'
 import { party, view, channel, call, toast, openChannel, me, peers, config, download, myRoots, go } from './state.js'
-import { track, playing, shuffle, repeat, queue, index, beat, following, takeover, heard, comingUp, cue, steer, eject } from './player.js'
+import { stalled, track, playing, shuffle, repeat, queue, index, beat, following, takeover, heard, comingUp, cue, steer, eject } from './player.js'
 import { sfx } from './audio.js'
 import { count, clock, titleOf } from './format.js'
 import { Button } from './parts.jsx'
@@ -18,7 +18,7 @@ export const partiesIn = room => party.value.list.filter(p => p.room === room)
 export const offered = computed(() => hosting.value || tunedTo.value || !roomOpen.value ? null : partiesIn(roomOpen.value)[0] || null)
 
 export const spot = p => { const s = p.pos + (p.playing ? (Date.now() - p.got) / 1000 : 0); return p.song?.meta?.secs ? Math.min(s, p.song.meta.secs) : s }
-export const tapeOf = p => p?.song && { ref: p.song.root, title: titleOf(p.song), artist: p.song.meta?.artist, album: p.song.meta?.album }
+export const tapeOf = p => p?.song && { ref: p.song.root, kind: p.song.kind, secs: p.song.meta?.secs, title: titleOf(p.song), artist: p.song.meta?.artist, album: p.song.meta?.album }
 
 export const startParty = room => { sfx('tune'); return call('partyHost', room) }
 export const endParty = () => { sfx('tapeStop'); return call('partyEnd') }
@@ -75,12 +75,12 @@ function useTick (on) {
 }
 const status = p => {
   const t = party.value.tuned
-  if (p.mine) return p.hidden ? 'You don’t share this file, so only you can hear it' : p.song ? 'Everyone tuned in hears your deck' : 'Play something from your library'
+  if (p.mine) return p.hidden ? 'You don’t share this file, so only you can play it' : p.song ? p.song.kind === 'video' ? 'Everyone tuned in is watching with you' : 'Everyone tuned in hears your deck' : 'Play a song or a video from your library'
   if (t?.id !== p.id) return p.song ? `${p.handle} is ${p.playing ? 'playing' : 'paused'}` : `${p.handle} is picking a tape`
   if (t.lost) return `Can’t reach ${p.handle}, still trying`
   if (!p.song) return `${p.handle} is picking a tape`
   if (!t.ref) return `Getting the tape, ${Math.round(t.progress * 100)}%`
-  return t.offset === null ? 'Matching clocks' : p.playing ? `In sync with ${p.handle}` : `${p.handle} paused the tape`
+  return t.offset === null ? 'Matching clocks' : p.playing && stalled.value ? 'Waiting for more of the video' : p.playing ? `In sync with ${p.handle}` : `${p.handle} paused the tape`
 }
 const Act = ({ p }) => p.mine
   ? <Button quiet onClick={endParty}>End party</Button>
@@ -89,7 +89,7 @@ const Act = ({ p }) => p.mine
 /** The party controls on the deck. They follow the room that is open, and stay put once you're in a party. */
 export function DeckParty () {
   const room = roomOpen.value; const p = hosting.value || tunedTo.value || offered.value
-  if (!p) return room ? <div class="air"><Button quiet icon="phones" title={`Everyone in ${room} hears what you play`} onClick={() => startParty(room)}>Start a listening party</Button></div> : null
+  if (!p) return room ? <div class="air"><Button quiet icon="phones" title={`Everyone in ${room} hears or watches what you play`} onClick={() => startParty(room)}>Start a listening party</Button></div> : null
   const live = p.mine || party.value.tuned?.id === p.id
   return (
     <div class={'air' + (live && p.playing ? ' live' : '')}>
@@ -116,7 +116,7 @@ export function PartyStrip ({ room }) {
             <p>{status(p)}</p>
             <div class="ears"><Sigil id={p.host} size={18} />{p.ears.slice(0, 12).map(e => <span key={e} title={names.get(e) || e.slice(0, 8)}><Sigil id={e} size={18} /></span>)}<span class="dim">{p.ears.length ? count(p.ears.length, 'listener') : 'No listeners yet'}</span>{tape && <time>{clock(at)}{secs ? ` / ${clock(secs)}` : ''}</time>}</div>
           </div>
-          <div class="party-act">{p.song && !p.mine && !myRoots.value.has(p.song.root) && <Button icon="down" aria-label="Keep this song" title="Keep this song" quiet onClick={() => download({ ...p.song, owner: p.host })} />}{p.mine && !p.song && <Button icon="library" quiet onClick={() => go('library')}>Pick a tape</Button>}<Act p={p} /></div>
+          <div class="party-act">{p.song && !p.mine && !myRoots.value.has(p.song.root) && <Button icon="down" aria-label="Keep this file" title="Keep this file" quiet onClick={() => download({ ...p.song, owner: p.host })} />}{p.mine && !p.song && <Button icon="library" quiet onClick={() => go('library')}>Pick a tape</Button>}<Act p={p} /></div>
         </article>
       )
     })}</div>

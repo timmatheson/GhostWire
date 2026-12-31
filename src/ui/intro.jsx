@@ -11,7 +11,9 @@ export function Intro () {
     const quiet = config.value.sound ? chiptune() : () => {}
     const cv = ref.current; const g = cv.getContext('2d'); const W = 480; const H = 270
     cv.width = W; cv.height = H; g.imageSmoothingEnabled = false
-    const css = getComputedStyle(document.documentElement); const p = css.getPropertyValue('--p').trim(); const hot = css.getPropertyValue('--hot').trim()
+    const css = getComputedStyle(document.documentElement); const get = name => css.getPropertyValue(name).trim()
+    // Skins with a light screen use dark ink, which wouldn't show here.
+    const p = get('--beam') || get('--p'); const hot = get('--beam-hot') || get('--hot')
     const stars = Array.from({ length: 130 }, () => ({ x: Math.random() * W, y: Math.random() * H, z: 0.3 + Math.random() * 1.7 }))
     // Pre-render the scroll text once, then blit it a column at a time along a sine.
     const strip = document.createElement('canvas'); let sg = strip.getContext('2d'); sg.font = '22px "Departure Mono"'

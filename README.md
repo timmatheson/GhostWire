@@ -17,7 +17,10 @@ Remember when finding music meant meeting the people who had it? Ghostwire bring
 - **You decide what's shared.** Share a folder, hold back any single file in it, and choose whether torrents keep uploading when they finish.
 - **SoundCloud search.** Find tracks with your own API key and open them on SoundCloud. Its rules don't let other apps save tracks, so Ghostwire doesn't.
 - **A tape deck.** Plays your library on a cassette whose reels wind with the song, beside a live spectrum display.
-- **Listening parties.** Open a room, press **Start a listening party** on the deck, and everyone who tunes in hears your tape at the same moment. It plays on while you use the rest of the app.
+- **Likes and playlists.** Like any file, from the library or the deck, and put songs and videos in the order you want them. Both stay on your computer.
+- **Album art and lyrics.** Covers show beside your songs. Lyrics scroll with the music, from an `.lrc` file beside a song or from inside it. If there are none, one click asks [LRCLIB](https://lrclib.net).
+- **Videos.** Press play on someone's song or video to watch it straight from them, without downloading it first. It keeps playing in a corner while you do other things. MP4, WebM, MKV and MOV open; how they're encoded decides whether the picture plays. Until a picture arrives, you get the Indian-head test card.
+- **Listening parties.** Open a room, press **Start a listening party** on the deck, and everyone who tunes in hears your tape at the same moment. Play a video and it's a watch party, with the chat underneath. It plays on while you use the rest of the app.
 - **Chat.** Public rooms, private rooms with a key, and direct messages, with replies, @mentions, emoji, links and pictures. Location and camera details are removed from photos you send, and pictures from people who aren't your friends stay hidden until you click.
 - **A ghost with moods.** His wire plugs into whatever is moving, he wears headphones when music plays, and he has opinions about a free internet.
 - **Sounds.** Button clicks, a boot sequence and more, all synthesized live. No samples.
@@ -33,7 +36,7 @@ Remember when finding music meant meeting the people who had it? Ghostwire bring
 | ![A listening party in a chat room, with two tape decks in sync](docs/screenshots/party.webp) | |
 | **Listening party**, tuned in to someone's deck | |
 
-The hologram is the default look. The original **Black Ice** shell is still there too, in Settings.
+The hologram is the default look. There are eight more shells in Settings: the original **Black Ice**, **Atomic Purple**, **Beige Box**, **Pea Soup**, **Splashproof**, **Dead Mall**, **Eyestrain** and **Zine**.
 
 Click the logo for the cracktro.
 
@@ -83,6 +86,7 @@ You can also drop a `.torrent` file on the window to download it, or a folder to
 - **Encrypted, not anonymous.** Connections between people are encrypted, but anyone you connect to, and anyone in a torrent swarm, can see your IP address.
 - **You choose what's shared.** Nothing connects until you finish setup. Hidden files, shortcuts, whole drives and your home folder can't be shared, and others never see where files live on your disk. Sharing your downloads is on by default, and you can turn it off during setup or in Settings. You can also stop sharing any single file from your library.
 - **Where searches go.** To the people you're connected to, archive.org, and any torrent sources or SoundCloud key you add.
+- **Lyrics.** Looking up lyrics online tells lrclib.net the song's name, artist, album and length, and shows it your IP address. It only happens when you click, unless you turn on automatic lookups in Settings.
 - **Update checks.** Twice a day the app asks GitHub whether there's a new version, which shows GitHub your IP address. You can turn that off on the Updates page. Nothing installs until you press the button.
 - **Share what you have the right to share.** Ghostwire is a tool for your own work, freely licensed music, public domain media and anything else you're allowed to pass on. Support the artists you love.
 
@@ -95,6 +99,8 @@ You can also drop a `.torrent` file on the window to download it, or a folder to
 | `src/engine/p2p.js` | Finds people on the public [Hyperswarm](https://github.com/holepunchto/hyperswarm) DHT. Each user is an ed25519 key. Searches reach connected peers and one hop beyond. Room messages are signed and passed along by members. |
 | `src/engine/hash.js`, `transfers.js` | A file's address is a hash of its size and its 256 KB chunk hashes, so the same file from different people is one download. Sources that send bad data are dropped. |
 | `src/engine/party.js` | Listening parties. The host signs what their deck is doing; listeners fetch the song, measure the gap between the two clocks, and nudge playback to match. Party songs are kept out of your downloads and aren't shared on. |
+| `src/engine/streams.js` | Plays a file while it arrives. The part being played is fetched first, and checked like any download. Streams go in a folder that is emptied at the next start. |
+| `src/engine/shelf.js`, `lyrics.js` | Likes, playlists and lyrics. |
 | `src/engine/pictures.js` | Pictures in chat. Only the sender hands one out, and only to the person or room it was sent to. |
 | `src/engine/library.js` | Indexes your folders and answers searches. |
 | `src/engine/torrents.js` | [WebTorrent](https://webtorrent.io) over TCP, uTP and web seeds. |
@@ -109,7 +115,7 @@ Issues and pull requests are welcome.
 
 ```sh
 npm test           # engine tests on a private local network
-npm run test:ui    # drives the real app (needs ffmpeg)
+npm run test:ui    # drives the real app (needs ffmpeg). Add -- --walk --part=chat, media or looks for one part
 ```
 
 ### Releasing

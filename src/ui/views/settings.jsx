@@ -5,7 +5,7 @@ import { bytes, count } from '../format.js'
 import { sfx } from '../audio.js'
 import { SourceSettings } from '../sources.jsx'
 
-export const SKINS = [['holo', 'Holo', 'Ghost in the projector'], ['blackice', 'Black Ice', 'Smoked shell, cold blue tube'], ['atomic', 'Atomic Purple', 'See-through, like ’98'], ['beige', 'Beige Box', 'Yellowed plastic, amber tube']]
+export const SKINS = [['holo', 'Holo', 'Ghost in the projector'], ['blackice', 'Black Ice', 'Smoked shell, cold blue tube'], ['atomic', 'Atomic Purple', 'See-through, like ’98'], ['beige', 'Beige Box', 'Yellowed plastic, amber tube'], ['pocket', 'Pea Soup', 'Pocket console, four shades of green'], ['sport', 'Splashproof', 'Beach-day yellow, rubber keys'], ['sunset', 'Dead Mall', 'Neon sunset, closed forever'], ['red', 'Eyestrain', 'Red on black, headache included'], ['zine', 'Zine', 'Photocopied after hours']]
 
 export async function shareFolder () {
   const p = await window.gw.pick('folder')
@@ -38,6 +38,9 @@ export function SettingsView () {
           <Switch on={c.sound} label="Interface sounds" onChange={sound => setting({ sound })} />
           <label class="field"><span>Volume</span><input type="range" min="0" max="1" step="0.05" value={c.volume} disabled={!c.sound} onChange={e => { setting({ volume: Number(e.currentTarget.value) }); sfx('done') }} /></label>
         </fieldset>
+        <fieldset><legend>Lyrics</legend>
+          <Switch on={c.lyricsOnline} label="Look up lyrics online" hint="Asks lrclib.net about songs without their own. It sees the song and your IP address." onChange={lyricsOnline => setting({ lyricsOnline })} />
+        </fieldset>
         <fieldset><legend>You</legend>
           <Text label="Handle" value={c.handle} max={24} onSave={handle => call('setProfile', { handle })} />
           <Text label="Status" value={c.status} max={120} placeholder="What are you listening to?" onSave={status => call('setProfile', { status })} />
@@ -64,7 +67,7 @@ export function SettingsView () {
           <Switch on={c.magnets} label="Open magnet links with Ghostwire" hint="Replaces your current torrent app for magnet links" onChange={magnets => setting({ magnets })} />
         </fieldset>
         <fieldset><legend>Privacy</legend>
-          <p>Connections to people are encrypted, but not anonymous: anyone you connect to, and anyone in a torrent swarm, can see your IP address. Searches also go to archive.org, and to any torrent sources and SoundCloud account you add. Update checks go to GitHub.</p>
+          <p>Connections to people are encrypted, but not anonymous: anyone you connect to, and anyone in a torrent swarm, can see your IP address. Searches also go to archive.org, and to any torrent sources and SoundCloud account you add. Update checks go to GitHub. Lyrics you look up come from lrclib.net.</p>
           {c.blocked.map(b => <div class="folder" key={b.key}><span><b>Blocked</b>{b.handle || b.key.slice(0, 12)}</span><Button onClick={() => call('unblock', b.key)}>Unblock</Button></div>)}
         </fieldset>
         <fieldset><legend>About</legend><p>Ghostwire {info.value.version}</p><Button kind={updates.value.found ? 'hot' : ''} onClick={() => go('update')}>{updates.value.found ? `Update to ${updates.value.found.version}` : 'Updates and release notes'}</Button><Button onClick={() => { modal.value = 'intro' }}>Run the cracktro</Button></fieldset>

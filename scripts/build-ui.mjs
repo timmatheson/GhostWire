@@ -7,6 +7,7 @@ fs.rmSync(out, { recursive: true, force: true })
 fs.mkdirSync(out + '/fonts', { recursive: true })
 fs.copyFileSync('src/ui/index.html', out + '/index.html')
 execFileSync(process.execPath, ['scripts/pcb.mjs', out + '/pcb.svg'])
+execFileSync(process.execPath, ['scripts/testcard.mjs', out + '/testcard.svg'])
 for (const f of ['departure-mono/files/departure-mono-latin-400-normal.woff2', ...[400, 500, 600, 700].flatMap(w => ['latin', 'latin-ext'].map(s => `chakra-petch/files/chakra-petch-${s}-${w}-normal.woff2`))]) {
   fs.copyFileSync('node_modules/@fontsource/' + f, out + '/fonts/' + f.split('/').pop())
 }

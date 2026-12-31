@@ -7,16 +7,14 @@ const RECENT = 'recent-emoji'
 const recent = () => { try { return JSON.parse(localStorage.getItem(RECENT)) || [] } catch { return [] } }
 const remember = e => { try { localStorage.setItem(RECENT, JSON.stringify([e, ...recent().filter(x => x[0] !== e[0])].slice(0, 18))) } catch {} }
 
-/** Drawn with the system's own emoji, so they look the way people expect. */
+/** Drawn with the system's own emoji, so they look the way people expect. Stays open until closed, for sending several. */
 export function EmojiPicker ({ onPick, onClose }) {
   const [groups, setGroups] = useState([]); const [q, setQ] = useState(''); const [failed, setFailed] = useState(false)
   const box = useRef(); const list = useRef()
   useEffect(() => {
     let live = true
     load().then(g => { if (live) setGroups(g) }, () => { if (live) setFailed(true) })
-    const away = e => { if (!box.current?.contains(e.target) && !e.target.closest?.('.emoji-key')) onClose() }
-    addEventListener('pointerdown', away)
-    return () => { live = false; removeEventListener('pointerdown', away) }
+    return () => { live = false }
   }, [])
   const shown = useMemo(() => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean)

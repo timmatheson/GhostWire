@@ -74,6 +74,7 @@ function Row ({ t }) {
         {open && <Files hash={t.hash} />}
       </div>
       <div class="xfer-act">
+        {!lib && peer && t.state === 'active' && playable(t) && <Button icon="play" aria-label="Play while it downloads" title="Play while it downloads" onClick={() => playList([{ ...asTrack(t), ref: 'd/' + t.id }])} />}
         {lib && playable(lib) && <Button icon="play" aria-label="Play" title="Play" onClick={() => playList([asTrack(lib)])} />}
         {!peer && t.state !== 'metadata' && <Button aria-expanded={open} onClick={() => setOpen(!open)}>Files</Button>}
         {['paused', 'error', 'waiting'].includes(t.state) ? <Button icon="play" aria-label="Resume" title="Resume" onClick={() => act('resume')} /> : t.state !== 'done' && <Button icon="pause" aria-label="Pause" title="Pause" onClick={() => act('pause')} />}
@@ -94,13 +95,13 @@ function Files ({ hash }) {
   if (!d) return null
   if (!d.files.length) return <p class="dim">Files show up here once the torrent is running.</p>
   const flip = i => { const skip = d.files.filter(f => f.i === i ? !f.skip : f.skip).map(f => f.i); if (skip.length < d.files.length) call('torrentFiles', { hash, skip }) }
-  const songs = d.files.filter(f => f.progress === 1 && playable(f))
-  const play = f => playList(songs.map(s => ({ ref: `t/${hash}/${s.i}`, title: s.name.replace(/\.[^.]+$/, ''), artist: '' })), songs.indexOf(f))
+  const songs = d.files.filter(f => !f.skip && playable(f))
+  const play = f => playList(songs.map(s => ({ ref: `t/${hash}/${s.i}`, kind: s.kind, title: s.name.replace(/\.[^.]+$/, ''), artist: '' })), songs.indexOf(f))
   return (
     <ul class="files">
       {d.files.map(f => (
         <li key={f.i}>
-          {f.progress < 1 ? <Switch on={!f.skip} label={f.path} onChange={() => flip(f.i)} /> : <span class="fname">{songs.includes(f) && <Button icon="play" aria-label={`Play ${f.name}`} onClick={() => play(f)} />}{f.path}</span>}
+          <span class="fname">{songs.includes(f) && <Button icon="play" aria-label={`Play ${f.name}`} title={f.progress < 1 ? 'Play while it downloads' : 'Play'} onClick={() => play(f)} />}{f.progress < 1 ? <Switch on={!f.skip} label={f.path} onChange={() => flip(f.i)} /> : f.path}</span>
           <span class="num">{f.skip ? 'Skipped' : f.progress < 1 ? Math.floor(f.progress * 100) + '%' : 'Done'}</span><span class="num">{bytes(f.size)}</span>
         </li>
       ))}

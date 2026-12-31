@@ -3,6 +3,7 @@ import { Icon } from './icons.jsx'
 import { menu, toasts, modal } from './state.js'
 import { sfx } from './audio.js'
 import { Chamber, holo } from './ghost.jsx'
+import { Sleeve } from './art.jsx'
 
 export const Button = ({ kind = '', icon, children, onClick, quiet, ...rest }) => (
   <button type="button" class={'btn ' + kind + (children ? '' : ' square')} onClick={e => { if (!quiet) sfx('tap'); onClick?.(e) }} {...rest}>{icon && <Icon name={icon} />}{children && <span>{children}</span>}</button>
@@ -31,8 +32,11 @@ export function openMenu (e, items) {
   e.preventDefault(); e.stopPropagation()
   const r = e.type === 'contextmenu' ? { x: e.clientX, y: e.clientY } : (({ left, bottom }) => ({ x: left, y: bottom + 4 }))(e.currentTarget.getBoundingClientRect())
   sfx('tap')
-  menu.value = { ...r, items: items.filter(Boolean) }
+  menu.value = { ...(at = r), items: items.filter(Boolean) }
 }
+let at = { x: 0, y: 0 }
+/** A second menu, opened by choosing something in the first. */
+export const submenu = items => { menu.value = { ...at, items: items.filter(Boolean) } }
 
 export function MenuLayer () {
   const m = menu.value
@@ -56,7 +60,7 @@ export function MenuLayer () {
   return (
     <div class="menu-back" onPointerDown={e => { if (e.target === e.currentTarget) menu.value = null }} onContextMenu={e => { e.preventDefault(); menu.value = null }}>
       <div class="menu" role="menu" ref={ref} onKeyDown={key}>
-        {m.items.map(([text, fn, danger]) => <button type="button" role="menuitem" class={danger ? 'danger' : ''} key={text} onClick={() => { sfx('tap'); menu.value = null; fn() }}>{text}</button>)}
+        {m.items.map(([text, fn, danger], i) => <button type="button" role="menuitem" class={danger ? 'danger' : ''} key={i} onClick={() => { sfx('tap'); menu.value = null; fn() }}>{text}</button>)}
       </div>
     </div>
   )
@@ -75,12 +79,11 @@ export function Modal ({ title, children, wide }) {
   )
 }
 
-const ROW = 34
 /**
  * Virtual table. cols: [{ id, label, width, get, sort, cls }]
  * Click selects, Shift/Cmd extend, double-click or Enter opens.
  */
-export function Table ({ rows, cols, rowKey, onOpen, onMenu, bar, empty, initialSort, rowClass, label }) {
+export function Table ({ rows, cols, rowKey, onOpen, onMenu, bar, empty, initialSort, rowClass, label, rowHeight: ROW = 34 }) {
   const [sort, setSort] = useState(initialSort || null)
   const [sel, setSel] = useState(() => new Set())
   const [scroll, setScroll] = useState(0)
@@ -129,14 +132,16 @@ export function Table ({ rows, cols, rowKey, onOpen, onMenu, bar, empty, initial
     <div class="table-wrap">
       <div class="table" ref={box} tabIndex={0} role="grid" aria-label={label} aria-rowcount={sorted.length} onScroll={e => setScroll(e.currentTarget.scrollTop)} onKeyDown={key}>
         <div class="tr th" role="row" style={grid}>
-          {cols.map(c => <button type="button" key={c.id} class={c.cls || ''} role="columnheader" aria-sort={sort?.id === c.id ? (sort.dir > 0 ? 'ascending' : 'descending') : 'none'} disabled={c.fixed} onClick={() => { sfx('tap'); setSort(sort?.id === c.id ? { id: c.id, dir: -sort.dir } : { id: c.id, dir: c.desc ? -1 : 1 }) }}>{c.label}{sort?.id === c.id && <i>{sort.dir > 0 ? '▲' : '▼'}</i>}</button>)}
+          {cols.map(c => <button type="button" key={c.id} class={c.cls || ''} role="columnheader" aria-sort={sort?.id === c.id ? (sort.dir > 0 ? 'ascending' : 'descending') : 'none'} disabled={c.fixed} onClick={() => { sfx('tap'); const first = c.desc ? -1 : 1
+            // A list with an order of its own gets it back on the third click.
+            setSort(sort?.id !== c.id ? { id: c.id, dir: first } : !initialSort && sort.dir !== first ? null : { id: c.id, dir: -sort.dir }) }}>{c.label}{sort?.id === c.id && <i>{sort.dir > 0 ? '▲' : '▼'}</i>}</button>)}
         </div>
         {!sorted.length && empty}
         <div style={{ height: sorted.length * ROW + 'px', position: 'relative' }}>
           {sorted.slice(from, to).map((r, j) => {
             const i = from + j; const k = rowKey(r); const on = sel.has(k)
             return (
-              <div key={k} class={'tr' + (on ? ' on' : '') + (rowClass ? ' ' + rowClass(r) : '')} role="row" aria-selected={on} style={{ ...grid, top: i * ROW + 'px' }}
+              <div key={k} class={'tr' + (on ? ' on' : '') + (rowClass ? ' ' + rowClass(r) : '')} role="row" aria-selected={on} style={{ ...grid, top: i * ROW + 'px', height: ROW + 'px' }}
                 onClick={e => { if (!e.target.closest('button')) click(e, i) }} onDblClick={e => { if (!e.target.closest('button')) onOpen?.([r], sorted) }}
                 onContextMenu={e => { let list = picked; if (!on) { click({}, i); list = [r] } onMenu && openMenu(e, onMenu(list)) }}>
                 {cols.map(c => <div key={c.id} role="gridcell" class={c.cls || ''}>{(c.render || c.get)(r, sorted)}</div>)}
@@ -149,4 +154,4 @@ export function Table ({ rows, cols, rowKey, onOpen, onMenu, bar, empty, initial
     </div>
   )
 }
-export const NameCell = ({ f, main, sub }) => <span class="name"><Icon name={f.kind} /><span title={f.name}>{main}{sub && <em class={sub.startsWith('Program') ? 'warn' : ''}>{sub}</em>}</span></span>
+export const NameCell = ({ f, main, sub, art }) => <span class="name">{art ? <Sleeve f={f} /> : <Icon name={f.kind} />}<span title={f.name}>{main}{sub && <em class={sub.startsWith('Program') ? 'warn' : ''}>{sub}</em>}</span></span>

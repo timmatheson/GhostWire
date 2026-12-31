@@ -19,11 +19,15 @@ import { pictureUrl } from './message.jsx'
 import { ChatView } from './views/chat.jsx'
 import { SettingsView } from './views/settings.jsx'
 import { UpdateView } from './views/update.jsx'
+import { NowView } from './views/now.jsx'
+import { Screen, fullscreen } from './screen.jsx'
+import { PlaylistModal } from './playlists.jsx'
 import { speed } from './format.js'
 
 const VIEWS = { search: ['Search', SearchView], transfers: ['Transfers', TransfersView], library: ['Library', LibraryView], people: ['People', PeopleView], chat: ['Chat', ChatView], settings: ['Settings', SettingsView] }
 const NAMES = Object.keys(VIEWS) // the ones with a key
 VIEWS.update = ['Updates', UpdateView]
+VIEWS.now = ['Now playing', NowView]
 
 const Led = ({ on, busy, label, value }) => <span class={'led' + (on ? ' on' : '') + (busy ? ' busy' : '')}><i />{label}{value !== undefined && <b>{value}</b>}</span>
 
@@ -96,6 +100,7 @@ function Dialogs () {
   useEffect(() => { setA(''); setB('') }, [m])
   const done = fn => async e => { e.preventDefault(); if (await fn()) modal.value = null }
   if (m?.picture) return <Modal title="Picture" wide><img class="full" src={pictureUrl(m.picture)} alt="Picture from chat" /></Modal>
+  if (m?.playlist) return <PlaylistModal {...m.playlist} />
   if (m === 'intro') return <Intro />
   if (m === 'source') return <SourceModal />
   if (m === 'soundcloud') return <SoundCloudModal />
@@ -129,7 +134,7 @@ function App () {
       const typing = e.target.closest?.('input, select, textarea, dialog, .menu')
       const mod = info.value.platform === 'darwin' ? e.metaKey : e.ctrlKey
       if (!config.value.onboarded) return
-      if (mod && e.key >= '1' && e.key <= '6') { e.preventDefault(); go(NAMES[e.key - 1]) } else if ((mod && e.key === 'k') || (e.key === '/' && !typing)) { e.preventDefault(); view.value = 'search'; setTimeout(() => { const q = document.getElementById('q'); q?.focus(); q?.select() }) } else if (e.key === ' ' && !typing && !e.target.closest?.('button, .knob')) { e.preventDefault(); player.toggle() }
+      if (mod && e.key >= '1' && e.key <= '6') { e.preventDefault(); go(NAMES[e.key - 1]) } else if ((mod && e.key === 'k') || (e.key === '/' && !typing)) { e.preventDefault(); view.value = 'search'; setTimeout(() => { const q = document.getElementById('q'); q?.focus(); q?.select() }) } else if (e.key === ' ' && !typing && !e.target.closest?.('button, .knob')) { e.preventDefault(); player.toggle() } else if (e.key === 'f' && !mod && !typing && player.watching.value) { e.preventDefault(); fullscreen() }
     }
     const over = e => { e.preventDefault(); if (config.value.onboarded) setDrop(true) }
     const leave = e => { if (!e.relatedTarget) setDrop(false) }
@@ -155,6 +160,7 @@ function App () {
       <TopBar />
       {c.onboarded && booted ? <Keys /> : <div class="keypad blank" />}
       <main class="bezel"><div class="tube">
+        <Screen />
         <div class="content" key={view.value + booted + c.onboarded}>{!booted ? <Boot onDone={() => setBooted(true)} /> : !c.onboarded ? <Onboard /> : <View />}</div>
         <Toasts />
         {drop && <div class="dropzone"><h2>Drop it</h2><p>{view.value === 'chat' ? 'Pictures go in your message. ' : ''}.torrent files start downloading. Folders get shared.</p></div>}

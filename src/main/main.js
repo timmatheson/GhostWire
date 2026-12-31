@@ -63,17 +63,18 @@ function call (method, args, internal = false) {
   })
 }
 
-// ---- gw:// serves the interface, plus local audio and cover art ----------------
+// ---- gw:// serves the interface, plus music, videos and cover art ----------------
 
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif', '.json': 'application/json', '.woff2': 'font/woff2', '.mp3': 'audio/mpeg', '.flac': 'audio/flac', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.oga': 'audio/ogg', '.opus': 'audio/ogg', '.m4a': 'audio/mp4', '.aac': 'audio/aac' }
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif', '.json': 'application/json', '.woff2': 'font/woff2', '.mp3': 'audio/mpeg', '.flac': 'audio/flac', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.oga': 'audio/ogg', '.opus': 'audio/ogg', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.webm': 'video/webm', '.mkv': 'video/x-matroska', '.mov': 'video/quicktime' }
 
 async function serve (req) {
   const u = new URL(req.url)
   const p = decodeURIComponent(u.pathname)
   if (u.host !== 'app') return new Response(null, { status: 404 })
   if (p.startsWith('/media/')) {
-    const file = await call('media', [p.slice(7)], true)
-    return file ? sendRange(req, file) : new Response(null, { status: 404 })
+    const ref = p.slice(7)
+    const from = await call('source', [ref], true)
+    return !from ? new Response(null, { status: 404 }) : from.path ? sendRange(req, from.path) : sendArriving(req, ref, from)
   }
   if (p.startsWith('/picture/')) {
     const file = await call('picture', [p.slice(9)], true)
@@ -94,7 +95,34 @@ async function serve (req) {
 async function sendRange (req, file) {
   let size
   try { size = (await fsp.stat(file)).size } catch { return new Response(null, { status: 404 }) }
-  const type = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream'
+  return ranged(req, size, file, (start, end) => {
+    const stream = fs.createReadStream(file, { start, end })
+    stream.on('error', () => {})
+    return Readable.toWeb(stream)
+  })
+}
+
+/** The same for a file that is still downloading. The engine fetches the part being played first. */
+function sendArriving (req, ref, { size, name }) {
+  return ranged(req, size, name, (at, end) => {
+    let on = true
+    return new ReadableStream({
+      async pull (c) {
+        try {
+          const data = await call('piece', [{ ref, start: at, end }], true)
+          if (!on) return
+          at += data.byteLength
+          c.enqueue(new Uint8Array(data))
+          if (at > end) c.close()
+        } catch (err) { if (on) c.error(err) }
+      },
+      cancel () { on = false }
+    }, { highWaterMark: 1 })
+  })
+}
+
+function ranged (req, size, name, body) {
+  const type = MIME[path.extname(name).toLowerCase()] || 'application/octet-stream'
   const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get('range') || '')
   let start = 0; let end = size - 1
   if (m && (m[1] || m[2])) {
@@ -103,9 +131,7 @@ async function sendRange (req, file) {
   }
   const headers = { 'content-type': type, 'content-length': String(end - start + 1), 'accept-ranges': 'bytes' }
   if (m) headers['content-range'] = `bytes ${start}-${end}/${size}`
-  const stream = fs.createReadStream(file, { start, end })
-  stream.on('error', () => {})
-  return new Response(Readable.toWeb(stream), { status: m ? 206 : 200, headers })
+  return new Response(body(start, end), { status: m ? 206 : 200, headers })
 }
 
 // ---- window -----------------------------------------------------------------------
@@ -243,7 +269,7 @@ handle('window', act => {
 
 app.whenReady().then(async () => {
   protocol.handle('gw', req => serve(req).catch(err => { console.error('[gw]', err.message); return new Response(null, { status: 500 }) }))
-  session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false))
+  session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(perm === 'fullscreen')) // for videos
   if (isMac && !app.isPackaged) app.dock?.setIcon(path.join(ROOT, 'assets', 'icon.png'))
   if (app.isPackaged) app.setAsDefaultProtocolClient('ghostwire')
   Menu.setApplicationMenu(isMac

@@ -3,7 +3,8 @@ import path from 'node:path'
 import { EventEmitter } from 'node:events'
 import WebTorrent from 'webtorrent'
 import parseTorrent from 'parse-torrent'
-import { JsonStore, kindOf } from './util.js'
+import { JsonStore, kindOf, sleep } from './util.js'
+import { CHUNK } from './hash.js'
 
 const ANNOUNCE = ['udp://tracker.opentrackr.org:1337/announce', 'udp://open.stealth.si:80/announce', 'udp://exodus.desync.com:6969/announce']
 
@@ -175,6 +176,30 @@ export class Torrents extends EventEmitter {
       magnet: t?.magnetURI || rec.magnet || 'magnet:?xt=urn:btih:' + hash,
       files: t?.ready ? t.files.map((f, i) => ({ i, name: f.name, path: f.path, size: f.length, progress: f.progress, kind: kindOf(f.name), skip: !!rec.skip?.includes(i) })) : []
     }
+  }
+
+  /** Size and name of a file that is still arriving. */
+  arriving (hash, index) {
+    const t = this.live.get(hash)
+    const f = t?.ready ? t.files[index] : null
+    return f && !this._find(hash)?.skip?.includes(index) ? { size: f.length, name: f.name } : null
+  }
+
+  /** Part of a file from `start`, at most to the end of its piece, fetching that piece and the next few first. */
+  async read (hash, index, start, end, patience = 60000) {
+    const t = this.live.get(hash)
+    const f = t?.ready ? t.files[index] : null
+    if (!f || !(start >= 0) || start >= f.length) throw new Error('Nothing to read there')
+    const at = f.offset + start
+    const p = Math.floor(at / t.pieceLength); const last = Math.floor((f.offset + f.length - 1) / t.pieceLength)
+    const length = Math.min(end - start + 1, f.length - start, (p + 1) * t.pieceLength - at, CHUNK)
+    const giveUp = Date.now() + patience
+    if (!t.bitfield.get(p)) { t.select(p, Math.min(last, p + 8), 5); t.critical(p, Math.min(last, p + 2)) }
+    while (!t.bitfield.get(p)) {
+      if (Date.now() > giveUp || this.live.get(hash) !== t) throw new Error('That file stopped arriving')
+      await sleep(150)
+    }
+    return new Promise((resolve, reject) => t.store.get(p, { offset: at - p * t.pieceLength, length }, (err, buf) => err ? reject(err) : resolve(Buffer.from(buf))))
   }
 
   /** Path of a finished file inside a torrent, for playback. */

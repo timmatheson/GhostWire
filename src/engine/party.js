@@ -6,19 +6,22 @@ import { EventEmitter } from 'node:events'
 import { Transfers } from './transfers.js'
 import { cleanHit } from './p2p.js'
 import { publicView } from './library.js'
-import { cleanText, isHex, sleep } from './util.js'
+import { cleanText, isHex, sleep, kindOf } from './util.js'
 
 const BEAT = 4000 // how often a host repeats what is playing
 const GONE = 15000 // a host this quiet has left
 const PATIENCE = 60000 // but the music plays on this long for people listening, in case it's only a bad connection
-const MAX_SONG = 300 * 1024 * 1024
+const MAX = { audio: 300 * 1024 ** 2, video: 16 * 1024 ** 3 }
 const PER_ROOM = 8
 const KEEP = 6 // songs held on disk while tuned in
+const KEEP_BYTES = 2 * 1024 ** 3 // videos fill a disk quickly
+const fits = f => Object.hasOwn(MAX, f.kind) && f.size <= MAX[f.kind]
 const SAMPLES = 8
 
 /**
  * Listening parties. A host tells a room what their deck is doing; listeners fetch the song,
  * work out how far apart the two clocks are, and play the same moment at the same time.
+ * Videos are too big to wait for, so those start playing while they arrive.
  */
 export class Party extends EventEmitter {
   constructor ({ dir, network, library, limiter, now = Date.now }) {
@@ -30,12 +33,14 @@ export class Party extends EventEmitter {
     this.live = new Map() // host id -> party we can hear about
     this.tuned = null // { id, host, room, samples, offset }
     // Songs land here rather than in the download folder, and are gone by the next start.
+    this.begun = new Set() // videos with enough here to start
     this.dir = path.join(dir, 'party')
     fs.rmSync(this.dir, { recursive: true, force: true })
     fs.mkdirSync(this.dir, { recursive: true })
     this.cache = new Transfers({ dir: this.dir, network, downloadDir: () => this.dir })
     if (limiter) this.cache.limiter = limiter
     this.cache.on('change', () => this._changed())
+    this.cache.on('begun', root => { this.begun.add(root); this._changed() })
     this.cache.on('done', () => { this._fetch(); this._changed() })
     network.on('party', p => this._onparty(p))
     network.on('sync', (peer, m) => this._onsync(peer, m))
@@ -70,7 +75,7 @@ export class Party extends EventEmitter {
   cast ({ root, next, playing, pos, at }) {
     const m = this.mine
     if (!m) return
-    const song = r => { const e = isHex(r) && this.library.shared(r); return e && e.kind === 'audio' && e.size <= MAX_SONG ? publicView(e) : null }
+    const song = r => { const e = isHex(r) && this.library.shared(r); return e && fits(e) ? publicView(e) : null }
     m.song = song(root)
     m.next = song(next)
     m.hidden = !!root && !m.song
@@ -119,7 +124,7 @@ export class Party extends EventEmitter {
     if (!old && [...this.live.values()].filter(p => p.room === room).length >= PER_ROOM) return
     // Starting a new party ends the old one, along with anyone's place in it.
     if (old && old.id !== b.id && this.tuned?.id === old.id) this.tuned = null
-    const song = s => { const f = cleanHit(s, { id: from }); return f && f.kind === 'audio' && f.size <= MAX_SONG ? f : null }
+    const song = s => { const f = cleanHit(s, { id: from }); return f && fits(f) ? f : null }
     this.live.set(from, {
       id: b.id, room, host: from, handle: cleanText(b.handle, 24).trim() || 'anon', ts: b.ts,
       song: song(b.song), next: song(b.next), playing: b.playing === true, pos: b.pos, at: b.at, got: Date.now(),
@@ -173,29 +178,37 @@ export class Party extends EventEmitter {
   }
 
   _cached (root) { return this.cache.items.find(t => t.root === root && t.state === 'done') }
-  _ref (root) { return this.library.byRoot.has(root) ? 'f/' + root : this._cached(root) ? 'p/' + root : null }
-  _progress (root) { const t = this.cache.items.find(x => x.root === root); return this._ref(root) ? 1 : t ? t.received / t.size : 0 }
+  _here (root) { return this.library.byRoot.has(root) || !!this._cached(root) }
+  _ref (root) { return this.library.byRoot.has(root) ? 'f/' + root : this._cached(root) || this.begun.has(root) ? 'p/' + root : null }
+  _progress (root) { const t = this.cache.items.find(x => x.root === root); return this._here(root) ? 1 : t ? t.received / t.size : 0 }
 
   /** Get what is playing, then what comes next, so the change of tape has no gap. */
   _fetch () {
     const p = this.tuned && this.live.get(this.tuned.host)
     if (!p) return
     for (const f of [p.song, p.next]) {
-      if (!f || this._ref(f.root)) continue
+      if (!f || this._here(f.root)) continue
       const t = this.cache.items.find(x => x.root === f.root)
       if (!t || !['active', 'queued'].includes(t.state)) this.cache.add({ root: f.root, name: f.name, size: f.size, owners: [p.host] })
       break
     }
     const wanted = new Set([p.song?.root, p.next?.root])
-    for (const t of this.cache.items.filter(x => !wanted.has(x.root)).slice(Math.max(0, KEEP - wanted.size))) this._discard(t)
+    let bytes = this.cache.items.reduce((n, t) => n + (wanted.has(t.root) ? t.size : 0), 0); let kept = wanted.size
+    for (const t of this.cache.items.filter(x => !wanted.has(x.root))) {
+      if (++kept > KEEP || (bytes += t.size) > KEEP_BYTES) this._discard(t)
+      // Someone who skips through videos shouldn't make us finish each one.
+      else if (kindOf(t.name) === 'video' && t.state !== 'done') this.cache.pause(t.id)
+    }
   }
 
   _discard (t) {
     const file = t.state === 'done' && t.path
+    this.begun.delete(t.root)
     this.cache.remove(t.id).then(() => file && fsp.rm(file, { force: true })).catch(() => {})
   }
 
   media (root) { return this._cached(root)?.path || null }
+  arriving (root) { return this.begun.has(root) ? this.cache.items.find(t => t.root === root) || null : null }
 
   // ---- housekeeping -----------------------------------------------------------------
 

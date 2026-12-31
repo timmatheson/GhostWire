@@ -11,17 +11,20 @@ import { Network } from './p2p.js'
 import { Transfers } from './transfers.js'
 import { Party } from './party.js'
 import { Pictures } from './pictures.js'
+import { Streams } from './streams.js'
+import { Shelf } from './shelf.js'
+import { Lyrics } from './lyrics.js'
 import { Torrents } from './torrents.js'
 import { searchArchive } from './archive.js'
 import { Torznab, parseSource } from './torznab.js'
 import { SoundCloud } from './soundcloud.js'
 
 const LOBBY = '#lobby'
-const SETTINGS = ['skin', 'sound', 'volume', 'crt', 'motion', 'player', 'closeToTray', 'magnets', 'notify', 'seedAfter', 'quotes', 'updates']
+const SETTINGS = ['skin', 'sound', 'volume', 'crt', 'motion', 'player', 'closeToTray', 'magnets', 'notify', 'seedAfter', 'quotes', 'updates', 'lyricsOnline']
 
 /** Everything behind the UI. Runs in its own process and never touches the DOM or Electron. */
 export class Engine extends EventEmitter {
-  constructor ({ dir, defaultDownloads, bootstrap, torrentOpts, soundcloud }) {
+  constructor ({ dir, defaultDownloads, bootstrap, torrentOpts, soundcloud, lyrics }) {
     super()
     fs.mkdirSync(dir, { recursive: true })
     this.dir = dir
@@ -31,7 +34,7 @@ export class Engine extends EventEmitter {
       handle: '', status: '', onboarded: false, downloadDir: defaultDownloads, shareDownloads: true,
       folders: [], friends: [], blocked: [], rooms: [], limits: { down: 0, up: 0 },
       sources: [], soundcloud: {}, hidden: [], seedAfter: true, quotes: true, look: 1,
-      skin: 'holo', sound: true, volume: 0.5, crt: true, motion: true, player: {}, closeToTray: false, magnets: false, notify: true, updates: true,
+      skin: 'holo', sound: true, volume: 0.5, crt: true, motion: true, player: {}, closeToTray: false, magnets: false, notify: true, updates: true, lyricsOnline: false,
       stats: { up: 0, down: 0 }
     })
     this.config = this.store.data
@@ -45,6 +48,8 @@ export class Engine extends EventEmitter {
     this.logs = new JsonStore(path.join(dir, 'chat.json'), { rooms: {}, dms: {} })
     this.pictures = new Pictures({ dir, logs: this.logs.data, onHave: root => this.emit('push', 'picture', root) })
     this.hidden = new Set(this.config.hidden)
+    this.shelf = new Shelf({ dir, onChange: () => this.emit('push', 'shelf', this.shelf.view()) })
+    this.lyrics = new Lyrics({ dir, ...lyrics })
     this.library = new Library({ dir, getFolders: () => [{ path: this.config.downloadDir, shared: this.config.shareDownloads }, ...this.config.folders], getHidden: () => this.hidden })
     this.library.on('change', () => { this.emit('push', 'library', this.libraryInfo()); this.net?.announce() })
     this.library.on('scan', s => this.emit('push', 'scan', { ...s }))
@@ -66,6 +71,10 @@ export class Engine extends EventEmitter {
 
     this.party = new Party({ dir: this.dir, network: this.net, library: this.library, limiter: this.transfers.limiter })
     this.party.on('change', () => this._soon('party', () => this.party.view()))
+
+    this.streams = new Streams({ dir: this.dir, network: this.net, library: this.library, limiter: this.transfers.limiter })
+    this.streams.on('change', () => this._soon('streams', () => this.streams.view()))
+    this.streams.on('bad-source', b => this.emit('push', 'notice', { level: 'warn', text: `Dropped a source sending bad data for ${b.name}` }))
 
     this.net.on('results', r => this.emit('push', 'results', r))
     this.net.on('peers', () => this._soon('peers', () => this.net.list()))
@@ -154,7 +163,7 @@ export class Engine extends EventEmitter {
 
   /** Methods the UI may call. */
   api = {
-    boot: () => ({ id: this.id, config: this.publicConfig(), library: this.libraryInfo(), scan: this.library.scan, chat: this.logs.data, pictures: [...this.pictures.have.keys()], party: this.party?.view() || null, tick: this.torrents ? this.tick() : null }),
+    boot: () => ({ id: this.id, config: this.publicConfig(), library: this.libraryInfo(), scan: this.library.scan, chat: this.logs.data, pictures: [...this.pictures.have.keys()], party: this.party?.view() || null, shelf: this.shelf.view(), tick: this.torrents ? this.tick() : null }),
 
     onboard: async ({ handle, folders = [], shareDownloads }) => {
       this.config.handle = cleanText(handle, 24).trim() || 'ghost' + crypto.randomInt(1000, 9999)
@@ -230,6 +239,19 @@ export class Engine extends EventEmitter {
     },
     browse: id => this._net().browse(id),
 
+    like: ({ roots, on }) => this.shelf.like(roots, !!on),
+    newPlaylist: ({ name, roots }) => this.shelf.create(name, roots),
+    renamePlaylist: ({ id, name }) => this.shelf.rename(id, name),
+    deletePlaylist: id => this.shelf.remove(id),
+    addToPlaylist: ({ id, roots }) => this.shelf.add(id, roots),
+    dropFromPlaylist: ({ id, roots }) => this.shelf.drop(id, roots),
+    moveInPlaylist: ({ id, root, to }) => this.shelf.move(id, root, to),
+    /** Looking online tells lrclib.net what you're playing, so it waits for a click or the setting. */
+    lyrics: ({ ref, root, artist, title, album, secs, online }) => this.lyrics.get({ file: this.internal.media(String(ref)), root, artist, title, album, secs }, !!online || this.config.lyricsOnline === true),
+
+    stream: file => { this._net(); return this.streams.open(file) },
+    streamFocus: root => this.streams?.focus(root),
+
     download: files => { this._net(); for (const f of [].concat(files).slice(0, 5000)) this.transfers.add(f) },
     openLink: link => {
       const f = parseLink(link)
@@ -297,8 +319,26 @@ export class Engine extends EventEmitter {
       const [type, a, b] = ref.split('/')
       if (type === 'f' && isHex(a)) return this.library.byRoot.get(a)?.path || null
       if (type === 'p' && isHex(a)) return this.party?.media(a) || null
+      if (type === 's' && isHex(a)) return this.streams?.media(a) || null
+      if (type === 'd') return this.transfers?.items.find(t => t.id === a && t.state === 'done')?.path || null
       if (type === 't' && isHex(a, 20)) return this.torrents?.filePath(a, Number(b)) || null
       return null
+    },
+    /** What to play: a finished file's { path }, or the { size, name } of one that is still arriving. */
+    source: ref => {
+      const file = this.internal.media(ref)
+      if (file) return { path: file }
+      const [type, a, b] = ref.split('/')
+      const t = type === 't' && isHex(a, 20) ? this.torrents?.arriving(a, Number(b)) : this._arriving(type, a)?.t
+      return t ? { size: t.size, name: t.name } : null
+    },
+    /** The next bytes of a file that is still arriving. Waits until they are here and checked. */
+    piece: ({ ref, start, end }) => {
+      const [type, a, b] = ref.split('/')
+      if (type === 't') return this.torrents.read(a, Number(b), start, end)
+      const x = this._arriving(type, a)
+      if (!x) throw new Error('That file is not arriving any more')
+      return x.from.read(x.t.id, start, end)
     },
     picture: root => this.pictures.have.get(root) || null,
     art: async ref => {
@@ -321,6 +361,13 @@ export class Engine extends EventEmitter {
     }
   }
 
+  _arriving (type, key) {
+    if (!this.net) return null
+    const from = { p: this.party.cache, s: this.streams.cache, d: this.transfers }[type]
+    const t = type === 'p' ? this.party.arriving(key) : type === 's' ? this.streams.arriving(key) : type === 'd' ? this.transfers.items.find(x => x.id === key) : null
+    return t ? { t, from } : null
+  }
+
   _net () { if (!this.net) throw new Error('Finish setup first'); return this.net }
 
   _addFolder (p, shared) {
@@ -336,7 +383,7 @@ export class Engine extends EventEmitter {
     clearInterval(this.ticker)
     clearInterval(this.rescanTimer)
     this.running = false
-    await Promise.allSettled([this.party?.close(), this.transfers?.close(), this.torrents?.close(), this.library.close(), this.store.flush(), this.logs.flush()])
+    await Promise.allSettled([this.party?.close(), this.streams?.close(), this.shelf.close(), this.transfers?.close(), this.torrents?.close(), this.library.close(), this.store.flush(), this.logs.flush()])
     await Promise.race([this.net?.stop(), new Promise(resolve => setTimeout(resolve, 2000))])
   }
 }

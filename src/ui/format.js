@@ -18,5 +18,8 @@ export const time = ts => new Date(ts).toLocaleTimeString([], { hour: '2-digit',
 export const quality = f => f.meta?.lossless ? f.ext?.toUpperCase() + ' lossless' : f.meta?.kbps ? `${f.ext?.toUpperCase()} ${f.meta.kbps}` : f.ext?.toUpperCase() || ''
 export const titleOf = f => f.meta?.title || f.name
 export const fileLink = f => `ghostwire://file/${f.root}?n=${encodeURIComponent(f.name)}&s=${f.size}${(f.owners || [f.owner]).filter(Boolean).slice(0, 4).map(o => '&o=' + o).join('')}`
-const PLAYABLE = new Set(['mp3', 'flac', 'wav', 'ogg', 'oga', 'opus', 'm4a', 'aac'])
-export const playable = f => PLAYABLE.has((f.ext || f.name.split('.').pop()).toLowerCase())
+const SONGS = new Set(['mp3', 'flac', 'wav', 'ogg', 'oga', 'opus', 'm4a', 'aac'])
+const VIDEOS = new Set(['mp4', 'm4v', 'webm', 'mkv', 'mov'])
+const ext = f => (f.ext || f.name.split('.').pop()).toLowerCase()
+export const watchable = f => VIDEOS.has(ext(f))
+export const playable = f => SONGS.has(ext(f)) || watchable(f)

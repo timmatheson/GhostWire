@@ -1,6 +1,6 @@
-import { signal, computed } from '@preact/signals'
+import { signal, computed, effect } from '@preact/signals'
 import { audioContext, musicBus, setMusicVolume, sfx } from './audio.js'
-import { config, call, toast } from './state.js'
+import { config, call, toast, showNow } from './state.js'
 
 export const queue = signal([])
 export const index = signal(-1)
@@ -14,10 +14,18 @@ export const track = computed(() => queue.value[index.value] || null)
 export const beat = signal(0) // ticks when playback starts, stops or jumps
 export const following = signal(null) // the listening party in charge of the deck
 export const takeover = { fn: null }
-let held = false; let jumped = 0; let coming = -1
+export const stalled = signal(false) // waiting for more of the file to arrive
+export const blind = signal(false) // a video with no picture we can show
+export const blank = signal(false) // a video whose first picture isn't here yet
+export const watching = computed(() => track.value?.kind === 'video')
+let held = false; let jumped = 0; let coming = -1; let lag = 0
 
-const el = new Audio()
+// One element plays songs and videos alike, so the queue, the spectrum and parties work the same for both.
+// It is put in the page once, by Screen, because taking a playing element out of the page pauses it.
+export const el = document.createElement('video')
 el.preload = 'auto'
+el.playsInline = true
+el.disablePictureInPicture = true
 let wired = false; let failures = 0
 function wire () {
   if (wired) return
@@ -29,17 +37,24 @@ el.ontimeupdate = () => { position.value = el.currentTime }
 el.ondurationchange = () => { duration.value = Number.isFinite(el.duration) ? el.duration : 0 }
 el.onplay = () => { playing.value = true }
 el.onpause = () => { playing.value = false }
-el.onplaying = () => { failures = 0; beat.value++ }
+el.onplaying = () => { failures = 0; stalled.value = false; if (jumped) lag = Math.min(3, (performance.now() - jumped) / 1000); beat.value++ }
+el.onwaiting = () => { stalled.value = true }
+el.onloadeddata = () => { stalled.value = blank.value = false; blind.value = watching.value && !el.videoWidth }
 el.onseeked = () => { beat.value++ }
 el.onended = () => { if (!following.value) next(true) }
 el.onerror = () => {
-  if (!track.value) return
-  toast(`Can't play ${track.value.title}`, 'error')
+  const t = track.value
+  if (!t) return
+  stalled.value = false
+  // A party host with a bad connection may be back in a moment.
+  if (following.value && ++failures < 6) { setTimeout(() => { if (following.value && track.value === t) load(t) }, 3000); return }
+  toast(t.ref.startsWith('s/') && el.error?.code === 2 ? `${t.title} stopped arriving. They may have gone offline.` : `Can't play ${t.title}`, 'error')
+  if (following.value) return
   // Skip a bad file, but don't spin forever through a list of them.
   if (++failures < 3 && queue.value.length > 1) next(true)
 }
 
-/** @param list [{ ref, title, artist, album }] */
+/** @param list [{ ref, title, artist, album, kind }] */
 export function playList (list, i = 0) {
   if (following.value) takeover.fn?.()
   wire()
@@ -47,6 +62,7 @@ export function playList (list, i = 0) {
   queue.value = list
   sfx('tapeIn')
   start(i)
+  if (watching.value) showNow()
 }
 function start (i) {
   wire()
@@ -59,6 +75,7 @@ function start (i) {
 }
 function load (t) {
   position.value = 0
+  stalled.value = blank.value = t.kind === 'video'; blind.value = false; lag = 0
   el.playbackRate = 1
   el.src = '/media/' + t.ref
   if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.artist || '', album: t.album || '' })
@@ -113,15 +130,24 @@ export function cue (t) {
 export function steer (at, run) {
   if (!track.value || el.readyState < 1 || el.seeking) return
   if (!run || held || at < 0 || (duration.value && at >= duration.value)) { if (!el.paused) el.pause(); if (!run && !held && Math.abs(el.currentTime - at) > 0.3 && at >= 0 && at < duration.value) el.currentTime = at; return }
-  if (el.paused) { el.currentTime = at; audioContext().resume(); el.play().catch(() => {}); return }
+  const video = watching.value
+  if (el.paused) { if (video) jumped = performance.now(); el.currentTime = at; audioContext().resume(); el.play().catch(() => {}); return }
   const off = heard() - at
+  if (video && Math.abs(off) > 0.25) {
+    // A video may still be arriving. Jumping while it waits would only start the wait again, and each
+    // jump costs a moment, so aim ahead by what the last one took.
+    if (el.readyState >= 3 && Math.abs(off) > 0.5 && performance.now() - jumped > 3000) { jumped = performance.now(); el.playbackRate = 1; el.currentTime = Math.max(0, at + lag) } else el.playbackRate = off > 0 ? 0.94 : 1.06
+    return
+  }
   if (Math.abs(off) > 0.25 && performance.now() - jumped > 2000) { jumped = performance.now(); el.playbackRate = 1; el.currentTime = Math.max(0, el.currentTime - off); return }
   el.playbackRate = Math.abs(off) < 0.012 ? 1 : 1 - Math.max(-0.04, Math.min(0.04, off * 0.5))
 }
 export function eject () {
   if (!track.value) return
   el.pause()
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
   held = false
+  stalled.value = false
   queue.value = []
   index.value = -1
   el.playbackRate = 1
@@ -138,7 +164,20 @@ export function setVolume (v) {
   saver = setTimeout(() => call('set', { player: { volume: volume.value } }), 500)
 }
 export function restore () { if (Number.isFinite(config.value.player?.volume)) volume.value = config.value.player.volume }
-export const asTrack = f => ({ ref: 'f/' + f.root, root: f.root, title: f.meta?.title || f.name.replace(/\.[^.]+$/, ''), artist: f.meta?.artist, album: f.meta?.album })
+export const asTrack = f => ({ ref: 'f/' + f.root, root: f.root, kind: f.kind, secs: f.meta?.secs, title: f.meta?.title || f.name.replace(/\.[^.]+$/, ''), artist: f.meta?.artist, album: f.meta?.album })
+
+/** Play someone's file straight from them, without keeping it. */
+export async function playFrom (f, owned) {
+  const ref = owned ? 'f/' + f.root : await call('stream', { root: f.root, name: f.name, size: f.size, owners: f.owners || [f.owner] })
+  if (ref) playList([{ ...asTrack(f), ref }])
+}
+// Once a stream leaves the deck, stop fetching the rest of it.
+let streaming = null
+effect(() => {
+  const ref = track.value?.ref; const now = ref?.startsWith('s/') ? ref.slice(2) : null
+  if (streaming && now !== streaming) call('streamFocus', now)
+  streaming = now
+})
 
 if ('mediaSession' in navigator) {
   const m = navigator.mediaSession

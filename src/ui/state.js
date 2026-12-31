@@ -21,6 +21,9 @@ export const pictures = signal(new Set()) // roots of chat pictures on this comp
 export const answering = signal(null) // the message being replied to
 export const attached = signal(null) // { data, thumb, size }: a picture waiting to be sent
 export const party = signal({ list: [], tuned: null })
+export const shelf = signal({ liked: [], playlists: [] })
+export const liked = computed(() => new Set(shelf.value.liked))
+export const streams = signal([]) // files playing from someone else's computer, and how much has arrived
 export const unread = signal({})
 export const pinged = signal({}) // channels with an unread mention of you, or a reply to you
 export const view = signal('search')
@@ -58,6 +61,11 @@ export async function call (method, ...args) {
   try { return await window.gw.call(method, ...args) } catch (err) { toast(err.message, 'error') }
 }
 export async function attempt (fn) { try { return await fn() } catch (err) { toast(err.message, 'error') } }
+
+/** What's playing has a view of its own, opened from the deck. The same button goes back. */
+let before = 'library'
+export function toggleNow () { if (view.value === 'now') go(before); else { before = view.value; go('now') } }
+export function showNow () { if (view.value !== 'now') { before = view.value; view.value = 'now' } }
 
 export function go (v) { if (view.value !== v) { sfx('key'); view.value = v } }
 
@@ -122,6 +130,14 @@ export async function grab (r) {
 export async function shareFiles (files, shared) {
   await call('shareFiles', { roots: files.map(f => f.root), shared })
   toast(files.length === 1 ? `${shared ? 'Sharing' : 'Stopped sharing'} ${files[0].name}` : `${shared ? 'Sharing' : 'Stopped sharing'} ${files.length} files`)
+}
+export async function like (roots, on = !roots.every(r => liked.value.has(r))) {
+  sfx(on ? 'on' : 'off')
+  await call('like', { roots, on })
+}
+export async function addToPlaylist (list, roots) {
+  const n = await call('addToPlaylist', { id: list.id, roots })
+  if (n !== undefined) toast(n ? `Added ${n === 1 ? '' : n + ' files '}to ${list.name}` : `Already in ${list.name}`)
 }
 export async function openLink (link) {
   if (/^ghostwire:/i.test(link)) { if (await call('openLink', link)) { sfx('grab'); view.value = 'transfers'; return true } } else if (await addTorrent(link)) { view.value = 'transfers'; return true }
@@ -193,6 +209,8 @@ const PUSH = {
   edit: m => { const { rooms } = chat.value; chat.value = { ...chat.value, rooms: { ...rooms, [m.room]: (rooms[m.room] || []).map(x => x.id === m.id ? m : x) } } },
   picture: root => { pictures.value = new Set(pictures.value).add(root) },
   party: p => { party.value = p },
+  shelf: s => { shelf.value = s },
+  streams: s => { streams.value = s },
   upload: u => { lastUpload.value = { ...u, at: Date.now() } },
   done: d => { sfx('done'); finished(d.name) },
   notice: n => toast(n.text, n.level),
@@ -207,7 +225,7 @@ async function takeLinks () {
 async function load () {
   const b = await window.gw.call('boot')
   batch(() => {
-    me.value = b.id; config.value = b.config; library.value = b.library; scan.value = b.scan; chat.value = b.chat; pictures.value = new Set(b.pictures); party.value = b.party || { list: [], tuned: null }
+    me.value = b.id; config.value = b.config; library.value = b.library; scan.value = b.scan; chat.value = b.chat; pictures.value = new Set(b.pictures); party.value = b.party || { list: [], tuned: null }; shelf.value = b.shelf
     onTick(b.tick)
   })
   applySound()

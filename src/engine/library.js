@@ -87,6 +87,10 @@ export class Library extends EventEmitter {
   async _ingest (p, f) {
     const { root, leaves } = await hashFile(p, f.size, { aborted: () => this.closed })
     const c = { size: f.size, mtime: f.mtime, root, added: Date.now() }
+    if (kindOf(f.name) === 'video') {
+      // Only the length: titles inside videos are more often a program's name than a film's.
+      try { const { format } = await parseFile(p, { skipCovers: true, duration: false }); if (format.duration) c.meta = { secs: Math.round(format.duration) } } catch {}
+    }
     if (kindOf(f.name) === 'audio') {
       try {
         const { common, format } = await parseFile(p, { skipCovers: true, duration: false })

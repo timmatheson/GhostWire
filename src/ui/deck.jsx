@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef } from 'preact/hooks'
-import { track, playing, position, duration, volume, shuffle, repeat, toggle, next, prev, seek, setVolume, queue, index, following } from './player.js'
+import { track, playing, position, duration, volume, shuffle, repeat, toggle, next, prev, seek, setVolume, queue, index, following, watching } from './player.js'
 import { analyser, sfx } from './audio.js'
-import { config, rates } from './state.js'
+import { config, rates, liked, like, view, toggleNow } from './state.js'
 import { clock } from './format.js'
 import { Icon } from './icons.jsx'
 import { DeckParty, offered, tapeOf, spot } from './party.jsx'
@@ -103,7 +103,7 @@ export function Deck () {
     <footer class="deck">
       <Cassette t={t || tape} at={t ? d ? position.value / d : 0 : tape && p.song.meta?.secs ? spot(p) / p.song.meta.secs : 0} spin={t ? playing.value : !!tape && p.playing} />
       <div class="vfd">
-        <div class="vfd-top"><div class="now">{t ? <><b title={t.title}>{t.title}</b><span>{[t.artist, t.album].filter(Boolean).join(' / ') || 'Unknown artist'}</span></> : tape ? <><b class="off">{tape.title}</b><span>{p.handle} is {p.playing ? 'playing' : 'paused'} in {p.room}</span></> : <><b class="off">Nothing playing</b><span>Network activity</span></>}</div>
+        <div class="vfd-top"><div class={'now' + (t ? ' open' : '')} onClick={() => t && view.value !== 'now' && toggleNow()}>{t ? <><b title={t.title}>{t.title}</b><span>{[t.artist, t.album].filter(Boolean).join(' / ') || 'Unknown artist'}</span></> : tape ? <><b class="off">{tape.title}</b><span>{p.handle} is {p.playing ? 'playing' : 'paused'} in {p.room}</span></> : <><b class="off">Nothing playing</b><span>Network activity</span></>}</div>
           <DeckParty />
           <div class="clock">{t ? <>{clock(position.value) || '0:00'}<em>{d ? '-' + clock(d - position.value) : ''}</em></> : null}</div></div>
         <Display />
@@ -111,7 +111,8 @@ export function Deck () {
       </div>
       <div class="transport">
         <div class="keys"><Key icon="next" flip label="Previous" disabled={led} onClick={prev} /><Key wide icon={playing.value ? 'pause' : 'play'} label={playing.value ? 'Pause' : 'Play'} onClick={toggle} /><Key icon="next" label="Next" disabled={led} onClick={() => next()} /></div>
-        <div class="keys small"><Key icon="shuffle" label="Shuffle" disabled={led} on={shuffle.value} onClick={() => { shuffle.value = !shuffle.value; sfx(shuffle.value ? 'on' : 'off') }} /><Key icon="repeat" label="Repeat" disabled={led} on={repeat.value} onClick={() => { repeat.value = !repeat.value; sfx(repeat.value ? 'on' : 'off') }} /><span class="legend">{queue.value.length > 1 ? `${index.value + 1} of ${queue.value.length}` : ''}</span></div>
+        <div class="keys small"><Key icon="shuffle" label="Shuffle" disabled={led} on={shuffle.value} onClick={() => { shuffle.value = !shuffle.value; sfx(shuffle.value ? 'on' : 'off') }} /><Key icon="repeat" label="Repeat" disabled={led} on={repeat.value} onClick={() => { repeat.value = !repeat.value; sfx(repeat.value ? 'on' : 'off') }} />
+          <Key icon={liked.value.has(t?.root) ? 'heart' : 'heartline'} label={liked.value.has(t?.root) ? 'Unlike' : 'Like'} disabled={!t?.root} on={liked.value.has(t?.root)} onClick={() => like([t.root])} /><Key icon={watching.value ? 'video' : 'lyrics'} label={watching.value ? 'Video' : t ? 'Lyrics' : 'Screen'} on={view.value === 'now'} onClick={toggleNow} /><span class="legend">{queue.value.length > 1 ? `${index.value + 1} of ${queue.value.length}` : ''}</span></div>
       </div>
       <Knob />
     </footer>
